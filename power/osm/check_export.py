@@ -13,7 +13,8 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 TURBINES = HERE / "UKWindfarms.geojson"
 POLYGONS = HERE / "UKPolygoncoordinates.geojson"
-SCOTTISH = ["Beatrice", "Aberdeen", "Hywind", "Kincardine", "Moray", "Seagreen"]
+SCOTTISH = ["Beatrice", "European Offshore Wind Deployment Centre", "Hywind",
+            "Kincardine", "Moray", "Seagreen"]   # Aberdeen is mapped as the EOWDC
 
 
 def centroid(geom):
@@ -46,7 +47,7 @@ def main():
     print("\nScottish farms now present:")
     for want in SCOTTISH:
         hits = [n for n in named if want.lower() in n.lower()]
-        print(f"  {want:12s} " + (", ".join(hits) if hits else "-- STILL MISSING --"))
+        print(f"  {want[:40]:42s} " + (", ".join(hits) if hits else "-- STILL MISSING --"))
 
     if (pts[:, 1] > 56.5).sum() == 0:
         sys.exit("\nFAIL: nothing north of 56.5N -- the bbox is still clipped")

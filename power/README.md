@@ -47,3 +47,17 @@ root: /home/aaron/PhD/Research/Energy/HyghWind_data
 external:
   uk_power: /home/aaron/PhD/Research/Energy/Power/UK
 ```
+
+## OSM export, 2026-10-07
+
+`power/osm/fetch.py` downloads both layers and writes GeoJSON. One command, no browser:
+
+```bash
+python power/osm/fetch.py && python power/osm/check_export.py
+```
+
+Current snapshot: **21,094 turbine points** (49.00–60.80 N, −7.99–4.00 E) and **112 plant
+boundaries, 96 of them named**. 3,570 turbines and 7 named farms lie north of 56.5 N — the region
+the previous export omitted entirely.
+
+Aberdeen is mapped under its project name, **European Offshore Wind Deployment Centre**.

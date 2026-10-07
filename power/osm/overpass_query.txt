@@ -1,31 +1,39 @@
-# Overpass queries for the UK/North Sea turbine export.
-# Run at https://overpass-turbo.eu, export as GeoJSON into this directory.
+# Reference copy of the queries fetch.py runs. Use `python fetch.py` instead of
+# pasting these into overpass-turbo -- the browser route is not reproducible and
+# the public instance rejects the large result.
 #
-# The bbox covers the whole inner CERRA domain plus a northern margin. The previous
-# export was clipped at 56.5 N, which silently removed every Scottish farm; that is
-# what the 61.0 north bound exists to prevent.
+# BBOX is (south, west, north, east) = 49.0,-8.0,61.0,4.0.
 #
-# OSM is mutable: re-running these returns a different snapshot. The exported files
-# are therefore tracked in git, not regenerated as part of the build.
+# Do NOT widen the longitude to the full CERRA domain (-11..10). That drags in the
+# dense onshore fleets of France, Belgium, Germany and the Netherlands and every
+# public instance times out. The farms span -6..3.1E, so -8..4 covers them all.
+#
+# The north bound matters: the previous export stopped at 56.5 N, which silently
+# removed every Scottish farm. That was a bounding box, not a decision.
 
 # ---- 1) UKWindfarms.geojson : individual turbines -------------------------------
-#      Points have NO farm name. Attribution is by point-in-polygon against (2).
-#      `out center` emits ways as their centroid, so everything arrives as a Point.
+#      Points carry NO farm name. Attribution is by point-in-polygon against (2).
+#      `out center` emits turbines mapped as areas at their centroid.
 
-[out:json][timeout:900];
+[out:json][timeout:600];
 (
-  node["power"="generator"]["generator:source"="wind"](46.0,-11.0,61.0,10.0);
-  way ["power"="generator"]["generator:source"="wind"](46.0,-11.0,61.0,10.0);
+  node["power"="generator"]["generator:source"="wind"](49.0,-8.0,61.0,4.0);
+  way ["power"="generator"]["generator:source"="wind"](49.0,-8.0,61.0,4.0);
 );
 out center;
 
 # ---- 2) UKPolygoncoordinates.geojson : named plant boundaries -------------------
-#      Polygons carry `name`, `operator`, `plant:output:electricity`, but list no
-#      turbines. `out geom` is required: `out center` would discard the boundary.
+#      `out geom` is required; `out center` would discard the boundary.
+#
+#      Most relations returned here are OSM *site* relations: they group turbines by
+#      membership (role=generator) and draw no boundary. fetch.py discards them --
+#      every offshore farm of interest is a way or a true multipolygon. Note that
+#      the site relations are mostly onshore, which is why point-in-polygon rather
+#      than relation membership remains the right join.
 
-[out:json][timeout:900];
+[out:json][timeout:600];
 (
-  way     ["power"="plant"]["plant:source"="wind"](46.0,-11.0,61.0,10.0);
-  relation["power"="plant"]["plant:source"="wind"](46.0,-11.0,61.0,10.0);
+  way     ["power"="plant"]["plant:source"="wind"](49.0,-8.0,61.0,4.0);
+  relation["power"="plant"]["plant:source"="wind"](49.0,-8.0,61.0,4.0);
 );
 out geom;
