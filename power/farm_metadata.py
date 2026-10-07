@@ -339,6 +339,11 @@ def build() -> tuple[pd.DataFrame, pd.DataFrame, list[str]]:
         rated_sum = sum(n * specs.loc[k, "rated_power_mw"] for k, n in fleet.items())
         cap = spec["capacity_mw"]
         tol = spec.get("cap_tol", 0.001)
+        if not np.isfinite(rated_sum):
+            missing = [k for k in fleet if not np.isfinite(specs.loc[k, "rated_power_mw"])]
+            problems.append(f"{farm}: no rated_power_mw for {missing} -- the capacity "
+                            f"cross-check cannot run")
+            continue
         rel = abs(rated_sum - cap) / cap
         if rel > tol:
             problems.append(
