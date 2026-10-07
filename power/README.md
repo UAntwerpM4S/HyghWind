@@ -61,3 +61,25 @@ boundaries, 96 of them named**. 3,570 turbines and 7 named farms lie north of 56
 the previous export omitted entirely.
 
 Aberdeen is mapped under its project name, **European Offshore Wind Deployment Centre**.
+
+## Build order
+
+All of these run **locally**; only `build_power.py` (next stage) needs the server.
+
+```bash
+python power/extract_turbines.py    # OSM point-in-polygon -> per-farm coordinates
+python power/farm_metadata.py       # + Belgian coordinates -> farms.csv, turbines.csv
+python power/aggregate_power.py     # UK + BE observations -> observations_3H.csv
+python tests/test_time_alignment.py # BE and UK on the same clock
+```
+
+## Source data defects found and handled
+
+**BurboBank.csv repeats 2020-06-30 to 2021-01-01 verbatim**, 8,834 rows, which pads a gap
+where **July-December 2021 is missing entirely**. Summing the duplicates would have doubled the
+farm's power for six months, and using the block as-is would have presented 2020 H2 data as
+2021 H2. `aggregate_power.py` drops exact duplicates and masks any 3-hour window with fewer
+than six half-hours, leaving BurboBank 87.3% valid over its allowed period.
+
+No other farm has duplicates. Incomplete windows elsewhere are negligible (Hywind Scotland 249,
+Burbo Bank Extension 97, the rest fewer than 10).
