@@ -62,7 +62,7 @@ FARMS = {
     # its polygon was redrawn to overlap Hornsea 1; subtracting leaves 164 of 165
     "HornseaTwo":        dict(poly="Hornsea 2 Offshore Wind Farm",
                               minus="Hornsea 1 Offshore Wind Farm", cap=1386.0, n=165, tol=1,
-                              fleet={"SiemensSG-8.0-167DD": 165}),
+                              fleet={"SiemensGamesaSG-8.4-167DD": 165}),
     "HumberGateway":     dict(poly="Humber Gateway Wind Farm", cap=219.0, n=73,
                               fleet={"Vestas-3.0-V112": 73}),
     "HywindScotland":    dict(poly="Hywind Scotland Wind Farm", cap=30.0, n=5,
