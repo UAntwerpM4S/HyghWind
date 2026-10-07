@@ -1,0 +1,47 @@
+# Data
+*.nc
+*.grib
+*.grib.*
+*.zarr/
+*.zarr
+*.csv
+*.png
+*.html
+*.pt
+*.pyc
+*.npy
+*.npz
+*.sync
+*.tmp
+*.log
+*.out
+
+# ...except these: inputs with no generator in this repo
+!power/boz_coordinates/*.csv
+!power/turbine_specs.csv
+
+# Checkpoints
+*.ckpt
+
+# Secrets
+token.txt
+.env
+
+# Hydra / lightning run output
+**/checkpoint/
+**/outputs/
+**/plots/
+**/logs/
+**/.hydra/
+**/profiler/
+
+# Env
+conda_envs/
+.venv
+.vscode/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Python
+__pycache__/

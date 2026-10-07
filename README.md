@@ -1,0 +1,118 @@
+# HyghWind
+
+**Hy**brid **Gra**p**H** based **Wind** power forecasting.
+
+A machine-learning limited-area weather model that predicts wind power as a trained output channel
+alongside the atmospheric state, rather than converting a weather forecast into power afterwards.
+The target is the Belgian Offshore Zone; farms in the United Kingdom supply auxiliary training
+signal.
+
+This repository builds three things from raw data: the gridded power target, the model, and the
+verification. It trains two lineages — the hybrid power model and a weather-only control that is
+identical in every other respect.
+
+---
+
+## The pipeline
+
+```
+  CERRA                      ERA5                      POWER
+  ─────                      ────                      ─────
+  download/cerra.py          download/era5.py          download/entsoe_be.py   (Belgium)
+        │ raw GRIB                 │ raw GRIB          Dryad doi:…w6m905qzk    (UK)
+        ▼                          ▼                         │
+  zarr/make_cerra_zarr.py    zarr/make_era5_zarr.py    power/aggregate_power.py
+        │                          │                   3-hourly means, availability mask
+        ▼                          ▼                         │
+  datasets/cerra.yaml        datasets/era5.yaml              │
+        │ anemoi-datasets create   │                   power/extract_turbines.py  ◄── OSM
+        ▼                          ▼                   power/farm_metadata.py
+    cerra_weather.zarr      era5_weather.zarr          power/build_power_obs.py
+        │        ╲                ╱   │                      │ power_obs.csv
+        │         ╲              ╱    │                      ▼
+        │          ▼            ▼     │               power/build_power.py
+        │        (grids are needed to place power)            │
+        │                 ╲           │                      ▼
+        │                  ╲          │            power_{cerra,era5}_src.zarr
+        │                   ╲         │                      │
+        │                    ╲        └──────► datasets/power_*_build.yaml
+        │                     ╲                               │
+        └──────────────────► datasets/power_*_join.yaml ◄──────┘
+                                      ▼
+                   cerra_train.zarr + era5_train.zarr      ← training reads these
+                                      │
+                             graph/graph.yaml ──► HyghWindgraph.pt
+                                      │
+                   training/{Wx25CF300,RegularWeather}/*.yaml
+                                      │
+                           inference/inference_loop.py ──► forecast_*.nc
+                                      │
+                               verification/verify_*.py
+```
+
+Stages run in that order. `download/` and `zarr/` are only needed to build the weather datasets from
+scratch; see **Reusing existing weather data** below.
+
+---
+
+## Quick start
+
+```bash
+mamba env create -p /path/to/env -f environment/anemoi_old.yml   # see environment/README.md
+$EDITOR paths.yaml                                               # point at your data
+```
+
+Then follow the stage READMEs in pipeline order.
+
+---
+
+## Data sources
+
+| what | source | licence |
+|---|---|---|
+| Inner-domain weather | CERRA, Copernicus CDS | Copernicus licence |
+| Boundary weather | ERA5, Copernicus CDS | Copernicus licence |
+| Belgian power | ENTSO-E Transparency Platform, `psr_type=B18` | ENTSO-E terms; needs a free security token |
+| UK power | Nøst (2025), Dryad [doi:10.5061/dryad.w6m905qzk](https://doi.org/10.5061/dryad.w6m905qzk) | CC0 |
+| UK turbine positions | OpenStreetMap, via Overpass | ODbL |
+| Belgian turbine positions | supplied by a colleague, in `power/boz_coordinates/` | — |
+
+The UK power data originates from Elexon BMRS *Actual Generation Output Per Generation Unit (B1610)*.
+Its licence requires the attribution: **Contains BMRS data © Elexon Limited copyright and database
+right.**
+
+Credentials (`token.txt`, CDS keys) are never committed.
+
+---
+
+## Reusing existing weather data
+
+The CERRA and ERA5 anemoi datasets are expensive to rebuild and are reused rather than regenerated.
+`paths.yaml → external.cerra_weather` and `external.era5_weather` point at them, and `download/` and
+`zarr/` do not run.
+
+Those datasets were produced by an **earlier revision** of `datasets/cerra.yaml` and
+`datasets/era5.yaml` and therefore contain four additional variables — `power`, `capacity`,
+`turbinecount`, `turbinemask` — built from superseded farm metadata. The join discards them and the
+model never sees them. **Do not read `power` from those files.** The recipes in `datasets/` are the
+corrected versions and are what a from-scratch rebuild should use.
+
+---
+
+## Conventions
+
+**Power is labelled by the end of its averaging window.** The value at `t` is the mean power over
+`[t-3h, t)`. Model valid time therefore equals observation label, and the stock anemoi forecaster is
+correct — there is no window offset anywhere in training or scoring.
+
+**Every path lives in `paths.yaml`.** No script hardcodes a filesystem location.
+
+**Generated CSVs are not tracked.** `farms.csv`, `turbines.csv`, `power_obs.csv` and the UK turbine
+coordinates are build artifacts. The two CSV inputs that nothing generates — `power/turbine_specs.csv`
+and `power/boz_coordinates/` — are tracked explicitly.
+
+---
+
+## Status
+
+Under construction. See `NEW_REPO_PLAN.md` for the migration inventory.

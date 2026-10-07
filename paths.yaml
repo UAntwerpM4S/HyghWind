@@ -1,0 +1,36 @@
+# Every filesystem location HyghWind touches. Nothing else hardcodes a path.
+#
+# `root` is the only entry most users change. The `external` block points at inputs
+# produced elsewhere; on a fresh install those are the directories you download into.
+
+root: /mnt/weatherloss/HyghWind
+
+# Written by this pipeline, all relative to root unless given as absolute paths.
+out:
+  power:      ${root}/power          # power_obs.csv, the gridded power zarrs
+  datasets:   ${root}/datasets       # anemoi datasets, incl. the joined training sets
+  graphs:     ${root}/graphs         # HyghWindgraph.pt
+  training:   ${root}/training       # checkpoints and run output
+  inference:  ${root}/inference      # forecast_*.nc, one directory per run
+  figures:    ${root}/figures        # verification PNGs
+
+# Inputs produced outside this repo. Read-only; never written to.
+external:
+
+  # Weather, reused from the previous project rather than rebuilt (see README).
+  # Both carry four unused power variables from an earlier recipe revision; the
+  # join discards them. Do not read `power` from these.
+  cerra_weather: /mnt/weatherloss/WindPower/data/WindAI/Anemoidatasets/New_Cerra_A_large.zarr
+  era5_weather:  /mnt/weatherloss/WindPower/data/WindAI/Anemoidatasets/era5_A_large.zarr
+
+  # Only needed to rebuild the two datasets above from scratch.
+  cerra_xy_zarr: /mnt/weatherloss/WindPower/data/EGU26/cerra_EGULarge_xy.zarr
+  era5_xy_zarr:  /mnt/weatherloss/WindPower/data/EGU26/era5_EGU_large2.zarr
+  raw_cerra:     /mnt/weatherloss/WindPower/data/cerra_boz/raw_grib
+  raw_era5:      /mnt/weatherloss/WindPower/data/NorthSea/ERA5/raw_grib_large
+
+  # Observed power.
+  # uk_power: the Dryad dataset, doi:10.5061/dryad.w6m905qzk, downloaded here.
+  # be_power: written by download/entsoe_be.py.
+  uk_power: ${root}/observations/uk
+  be_power: ${root}/observations/be
