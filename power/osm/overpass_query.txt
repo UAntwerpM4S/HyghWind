@@ -1,0 +1,31 @@
+# Overpass queries for the UK/North Sea turbine export.
+# Run at https://overpass-turbo.eu, export as GeoJSON into this directory.
+#
+# The bbox covers the whole inner CERRA domain plus a northern margin. The previous
+# export was clipped at 56.5 N, which silently removed every Scottish farm; that is
+# what the 61.0 north bound exists to prevent.
+#
+# OSM is mutable: re-running these returns a different snapshot. The exported files
+# are therefore tracked in git, not regenerated as part of the build.
+
+# ---- 1) UKWindfarms.geojson : individual turbines -------------------------------
+#      Points have NO farm name. Attribution is by point-in-polygon against (2).
+#      `out center` emits ways as their centroid, so everything arrives as a Point.
+
+[out:json][timeout:900];
+(
+  node["power"="generator"]["generator:source"="wind"](46.0,-11.0,61.0,10.0);
+  way ["power"="generator"]["generator:source"="wind"](46.0,-11.0,61.0,10.0);
+);
+out center;
+
+# ---- 2) UKPolygoncoordinates.geojson : named plant boundaries -------------------
+#      Polygons carry `name`, `operator`, `plant:output:electricity`, but list no
+#      turbines. `out geom` is required: `out center` would discard the boundary.
+
+[out:json][timeout:900];
+(
+  way     ["power"="plant"]["plant:source"="wind"](46.0,-11.0,61.0,10.0);
+  relation["power"="plant"]["plant:source"="wind"](46.0,-11.0,61.0,10.0);
+);
+out geom;
