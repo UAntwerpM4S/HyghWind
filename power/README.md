@@ -64,14 +64,22 @@ Aberdeen is mapped under its project name, **European Offshore Wind Deployment C
 
 ## Build order
 
-All of these run **locally**; only `build_power.py` (next stage) needs the server.
+Stages 1-4 need only the small inputs and run anywhere. Stage 5 needs the CERRA and ERA5
+grids, so it runs **on the server**. Stages 1-4 must be run there too, because their outputs
+go to `paths.yaml -> out.power`, which is machine-specific.
 
 ```bash
-python power/extract_turbines.py    # OSM point-in-polygon -> per-farm coordinates
-python power/farm_metadata.py       # + Belgian coordinates -> farms.csv, turbines.csv
-python power/aggregate_power.py     # UK + BE observations -> observations_3H.csv
-python tests/test_time_alignment.py # BE and UK on the same clock
+python power/extract_turbines.py     # 1  OSM point-in-polygon -> per-farm coordinates
+python power/farm_metadata.py        # 2  + Belgian coordinates -> farms.csv, turbines.csv
+python power/aggregate_power.py      # 3  UK + BE observations -> observations_3H.csv
+python power/build_power_obs.py      # 4  -> power_obs.csv, one column per farm
+python tests/test_time_alignment.py  #    BE and UK on the same clock
+
+python power/build_power.py          # 5  SERVER ONLY: -> power_{cerra,era5}_src.zarr
 ```
+
+Stage 5 needs `external.cerra_weather` and `external.era5_weather` to resolve. It fails
+immediately and names the missing path if they do not.
 
 ## Source data defects found and handled
 
