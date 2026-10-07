@@ -1,0 +1,21 @@
+turbine_type (name-capacity-type),cut_in_ms,rated_ws_ms,cut_out_ms,rated_power_mw,rotor_diameter_m
+AlstomHaliade-6-150,3,13.5,25,6,150
+MHIVestas-8.4-V164,4,13,25,8.4,164
+MHIVestas-9.5-V164,3,14,25,9.5,164
+MHIVestas-8.25-V164,4,13,25,8.24,164
+Repower-5,3.5,14.5,30,5,126
+Repower-6.15-M126,4,14,30,6.15,126
+SiemensGamesaSG-8.4-167DD,3,12,25,8.4,167
+SiemensSG-8.0-167DD,3,12,25,8,167
+SiemensSWT-3.6-107,3.5,13.5,25,3.6,107
+SiemensSWT-3.6-120,3.5,14,25,3.6,120
+SiemensSWT-6.0-120,3,12,25,6,120
+SiemensSWT-6.0-154,4,13,25,6,154
+SiemensSWT-7.0-154,3,13,25,7,154
+SiemensSWT-7.35-154,3,13,25,7.35,154
+Vestas-3.0-V112,3.5,12,25,3,112
+Vestas-3.3-V112,4,12.5,25,3.3,112
+Vestas-3.4-V112,4,12.5,25,3.45,112
+Vestas-8-V164,4,13,25,8,164
+Vestas-9.5-V164,3.5,14,25,9.5,164
+Vestas-3-V90,3.5,15,25,3,90
