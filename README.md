@@ -41,7 +41,7 @@ identical in every other respect.
                                       ▼
                   cerra_power.zarr + era5_power.zarr       ← training reads these
                                       │
-                             graph/graph.yaml ──► HyghWindgraph.pt
+                            graphs/graph.yaml ──► HyghWindgraph.pt
                                       │
                    training/{Wx25CF300,RegularWeather}/*.yaml
                                       │
@@ -118,6 +118,6 @@ and `data/power/boz_coordinates/` — are tracked explicitly.
 
 ## Status
 
-Under construction. Built so far: `environment/`, `data/power/`, `data/Anemoidatasets/`, `tests/`,
-and `training/masked_forecaster.py`. Still to come: `graphs/`, the rest of `training/`, `inference/`,
+Under construction. Built so far: `environment/`, `data/power/`, `data/Anemoidatasets/`, `graphs/`,
+`tests/`, and `training/masked_forecaster.py`. Still to come: the rest of `training/`, `inference/`,
 `verification/`.

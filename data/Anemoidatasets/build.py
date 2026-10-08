@@ -36,26 +36,11 @@ POWER = ["power", "capacityfactor", "capacity", "turbinecount", "turbmask"]
 
 
 def keys():
-    k = {n: str(p) for n, p in paths.load().items()}
+    k = paths.locations()
     for g in ("cerra", "era5"):
-        k[f"src_{g}"] = str(ROOT / "data" / "power" / f"power_{g}_src.zarr")
-        k[f"poweronly_{g}"] = str(HERE / f"poweronly_{g}.zarr")
         if Path(k[f"{g}_weather"]).exists():
             k[f"stale_{g}"] = [v for v in STALE if v in open_dataset(k[f"{g}_weather"]).variables]
     return k
-
-
-def resolve(node, k):
-    if isinstance(node, dict):
-        out = {key: resolve(v, k) for key, v in node.items()}
-        if out.get("drop") == []:
-            del out["drop"]
-        return out
-    if isinstance(node, list):
-        return [resolve(v, k) for v in node]
-    if isinstance(node, str) and len(node) > 2 and node[0] == node[-1] == "@":
-        return k[node[1:-1]]
-    return node
 
 
 def check(name, k):
@@ -91,7 +76,7 @@ def main():
     k = keys()
     for name in names:
         out = HERE / f"{name}.zarr"
-        recipe = resolve(yaml.safe_load((HERE / f"{name}.yaml").read_text()), k)
+        recipe = paths.resolve(yaml.safe_load((HERE / f"{name}.yaml").read_text()), k)
         print(f"[{name}] -> {out}")
         with tempfile.NamedTemporaryFile("w", suffix=".yaml", dir=HERE, prefix=f".{name}.") as f:
             yaml.safe_dump(recipe, f, sort_keys=False)
