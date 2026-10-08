@@ -1,0 +1,20 @@
+dates:
+  start: "2015-01-01T00:00:00"
+  end:   "2025-07-31T21:00:00"
+  frequency: 3h
+
+build:
+  group_by: daily
+
+input:
+  join:
+    - anemoi-dataset:
+        dataset: "@era5_weather@"
+        drop: "@stale_era5@"
+    - anemoi-dataset:
+        dataset: "@poweronly_era5@"
+
+statistics:
+    start: "2020-01-01T00:00:00"
+    end:   "2023-12-31T21:00:00"
+    allow_nans: [power, capacityfactor, capacity, turbinecount, turbmask]

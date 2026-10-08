@@ -24,7 +24,7 @@ identical in every other respect.
   zarr/make_cerra_zarr.py    zarr/make_era5_zarr.py    aggregate_power.py
         │                          │                   3-hourly means, availability mask
         ▼                          ▼                         │
-  datasets/cerra.yaml        datasets/era5.yaml              │
+  cerra_weather.yaml         era5_weather.yaml               │
         │ anemoi-datasets create   │                   extract_turbines.py  ◄── OSM
         ▼                          ▼                   farm_metadata.py
     cerra_weather.zarr      era5_weather.zarr          build_power_obs.py
@@ -35,11 +35,11 @@ identical in every other respect.
         │                 ╲           │                      ▼
         │                  ╲          │            power_{cerra,era5}_src.zarr
         │                   ╲         │                      │
-        │                    ╲        └──────► datasets/power_*_build.yaml
+        │                    ╲        └──────► poweronly_*.yaml
         │                     ╲                               │
-        └──────────────────► datasets/power_*_join.yaml ◄──────┘
+        └──────────────────► {cerra,era5}_power.yaml ◄─────────┘
                                       ▼
-                   cerra_train.zarr + era5_train.zarr      ← training reads these
+                  cerra_power.zarr + era5_power.zarr       ← training reads these
                                       │
                              graph/graph.yaml ──► HyghWindgraph.pt
                                       │
@@ -50,8 +50,9 @@ identical in every other respect.
                                verification/verify_*.py
 ```
 
-Stages run in that order. `download/` and `zarr/` are only needed to build the weather datasets from
-scratch; see **Reusing existing weather data** below.
+Stages run in that order. The dataset recipes live in `data/Anemoidatasets/`. `download/` and
+`zarr/` are only needed to build the weather datasets from scratch; see **Reusing existing weather
+data** below.
 
 ---
 
@@ -91,10 +92,10 @@ The CERRA and ERA5 anemoi datasets are expensive to rebuild and are reused rathe
 `paths.yaml` keys `cerra_weather` and `era5_weather` point at them, and `download/` and
 `zarr/` do not run.
 
-Those datasets were produced by an **earlier revision** of `datasets/cerra.yaml` and
-`datasets/era5.yaml` and therefore contain four additional variables — `power`, `capacity`,
+Those datasets were produced by an **earlier revision** of `data/Anemoidatasets/cerra_weather.yaml`
+and `era5_weather.yaml` and therefore contain four additional variables — `power`, `capacity`,
 `turbinecount`, `turbinemask` — built from superseded farm metadata. The join discards them and the
-model never sees them. **Do not read `power` from those files.** The recipes in `datasets/` are the
+model never sees them. **Do not read `power` from those files.** The recipes in `data/Anemoidatasets/` are the
 corrected versions and are what a from-scratch rebuild should use.
 
 ---
@@ -117,5 +118,6 @@ and `data/power/boz_coordinates/` — are tracked explicitly.
 
 ## Status
 
-Under construction. Built so far: `environment/`, `data/power/`, `tests/`. Still to come:
-`data/datasets/` (anemoi recipes), `graphs/`, `training/`, `inference/`, `verification/`.
+Under construction. Built so far: `environment/`, `data/power/`, `data/Anemoidatasets/`, `tests/`,
+and `training/masked_forecaster.py`. Still to come: `graphs/`, the rest of `training/`, `inference/`,
+`verification/`.

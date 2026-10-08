@@ -1,6 +1,6 @@
 # Inputs that live outside this repository. Everything the pipeline WRITES goes next to
-# the script that writes it -- power/ for the power target, datasets/ for the anemoi
-# datasets, graphs/, training/, inference/, verification/ -- and is gitignored by file type.
+# the script or recipe that writes it -- data/power/, data/Anemoidatasets/, graphs/, training/,
+# inference/, verification/ -- and is gitignored by file type.
 
 # Weather, reused from the previous project rather than rebuilt (see README).
 # Both carry four unused power variables from an earlier recipe revision; the join
