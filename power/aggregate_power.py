@@ -19,13 +19,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import paths  # noqa: E402
-
-CFG = paths.load()
-UK_DIR = CFG["external"]["uk_power"]
-BE_FILE = next(CFG["external"]["be_power"].glob("BE_offshore_per_unit_3H_meanMW*.csv"))
-OUT = CFG["out"]["power"] / "observations_3H.csv"
+HERE = Path(__file__).resolve().parent
+UK_DIR = HERE / "observations" / "uk"
+BE_FILE = next((HERE / "observations" / "be").glob("BE_offshore_per_unit_3H_meanMW*.csv"))
+OUT = HERE / "observations_3H.csv"
 
 # Nost (2025) S1 Table, "Period". Non-contiguous entries are his, not typos.
 ALLOWED_YEARS = {

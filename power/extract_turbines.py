@@ -18,12 +18,9 @@ from matplotlib.path import Path as MplPath
 from scipy.spatial import cKDTree
 from sklearn.cluster import DBSCAN
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import paths  # noqa: E402
-
-CFG = paths.load()
-OSM = CFG["repo"] / "power" / "osm"
-OUT = CFG["out"]["power"] / "coordinates"
+HERE = Path(__file__).resolve().parent
+OSM = HERE / "osm"
+OUT = HERE / "coordinates"
 
 EARTH_KM_PER_DEG = 111.195
 BURBO_SPLIT_M = 650.0   # SWT-3.6-107 pack at ~553 m, V164-8.0 at ~1010 m

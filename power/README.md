@@ -24,10 +24,10 @@ has the corrected queries.
 
 ### Untracked — put these on the machine that runs the build
 
-| path (from `paths.yaml`) | what | where from |
+| path | what | where from |
 |---|---|---|
-| `external.uk_power` | 31 half-hourly CSVs + `README.md` | Dryad [doi:10.5061/dryad.w6m905qzk](https://doi.org/10.5061/dryad.w6m905qzk), CC0 |
-| `external.be_power` | per-unit Belgian generation | written by `download/entsoe_be.py` |
+| `power/observations/uk/` | 31 half-hourly CSVs + `README.md` | Dryad [doi:10.5061/dryad.w6m905qzk](https://doi.org/10.5061/dryad.w6m905qzk), CC0 |
+| `power/observations/be/` | per-unit Belgian generation | written by `download/entsoe_be.py` |
 
 ~53 MB, immutable, and publicly downloadable, so it is referenced by DOI rather than committed.
 Copy **all 31 files**, including the farms that end up excluded: the exclusion then lives in the
@@ -36,17 +36,15 @@ selection criteria where it can be read, instead of in which files happen to exi
 Attribution required by the source licence: *Contains BMRS data © Elexon Limited copyright and
 database right.*
 
-## Running locally as well as remotely
+## Where things are written
 
-`paths.yaml` is tracked and points at the server. To run on another machine without editing it —
-and without a merge conflict on every pull — create `paths.local.yaml` beside it with the keys you
-want to override. It is gitignored and takes precedence.
+Every script writes beside itself, into `power/`, and the outputs are gitignored by file type:
+`coordinates/`, `farms.csv`, `turbines.csv`, `observations_3H.csv`, `power_obs.csv`,
+`power_{cerra,era5}_src.zarr`. Nothing needs configuring.
 
-```yaml
-root: /home/aaron/PhD/Research/Energy/HyghWind_data
-external:
-  uk_power: /home/aaron/PhD/Research/Energy/Power/UK
-```
+`paths.yaml` lists only inputs that live outside the repo — the CERRA and ERA5 datasets. Those
+are read by `build_power.py` and by the dataset recipes, and by nothing else. Override them per
+machine with a gitignored `paths.local.yaml` if needed.
 
 ## OSM export, 2026-10-07
 
@@ -65,8 +63,8 @@ Aberdeen is mapped under its project name, **European Offshore Wind Deployment C
 ## Build order
 
 Stages 1-4 need only the small inputs and run anywhere. Stage 5 needs the CERRA and ERA5
-grids, so it runs **on the server**. Stages 1-4 must be run there too, because their outputs
-go to `paths.yaml -> out.power`, which is machine-specific.
+grids, so it runs **on the server** -- and stages 1-4 must be run there too, since their
+outputs live in the working tree of whichever machine ran them.
 
 ```bash
 python power/extract_turbines.py     # 1  OSM point-in-polygon -> per-farm coordinates
@@ -78,7 +76,7 @@ python tests/test_time_alignment.py  #    BE and UK on the same clock
 python power/build_power.py          # 5  SERVER ONLY: -> power_{cerra,era5}_src.zarr
 ```
 
-Stage 5 needs `external.cerra_weather` and `external.era5_weather` to resolve. It fails
+Stage 5 needs `cerra_weather` and `era5_weather` from `paths.yaml` to resolve. It fails
 immediately and names the missing path if they do not.
 
 ## Source data defects found and handled

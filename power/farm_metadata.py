@@ -36,21 +36,18 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import paths  # noqa: E402
-
-CFG = paths.load()
-COORDS = CFG["out"]["power"] / "coordinates"     # UK written by extract_turbines.py
-SPECS_CSV = CFG["repo"] / "power" / "turbine_specs.csv"
+HERE = Path(__file__).resolve().parent
+COORDS = HERE / "coordinates"                    # UK written by extract_turbines.py
+SPECS_CSV = HERE / "turbine_specs.csv"
 
 # Belgian RAW coordinates. Left in place as source data (other scripts read them), and they
 # need cleaning before use: hub rows removed, C-Power split into its two ENTSO-E units, and
 # the Haliade reassigned out of Nobelwind's file. This module does that cleaning and writes
 # the cleaned per-farm CSVs into COORDS, so `coordinates/` ends up 1:1 with farms.csv.
-BE_RAW_COORDS = CFG["repo"] / "power" / "boz_coordinates"
+BE_RAW_COORDS = HERE / "boz_coordinates"
 
-FARMS_CSV = CFG["out"]["power"] / "farms.csv"
-TURBINES_CSV = CFG["out"]["power"] / "turbines.csv"
+FARMS_CSV = HERE / "farms.csv"
+TURBINES_CSV = HERE / "turbines.csv"
 
 # Substation / offshore-hub records that must never be treated as turbines. Needs a
 # SUBSTRING match, not a word-boundary one: BW_OHVS, NWOHVS and OTS all escape \b.

@@ -48,20 +48,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import paths  # noqa: E402
 
 CFG = paths.load()
+HERE = Path(__file__).resolve().parent
 
 
 @dataclass
 class Config:
-    cerra_zarr: Path = CFG["external"]["cerra_weather"]
-    era5_zarr:  Path = CFG["external"]["era5_weather"]
-    out_cerra:  Path = CFG["out"]["power"] / "power_cerra_src.zarr"
-    out_era5:   Path = CFG["out"]["power"] / "power_era5_src.zarr"
+    cerra_zarr: Path = CFG["cerra_weather"]
+    era5_zarr:  Path = CFG["era5_weather"]
+    out_cerra:  Path = HERE / "power_cerra_src.zarr"
+    out_era5:   Path = HERE / "power_era5_src.zarr"
     time_chunk: int = 512
 
     @property
-    def turbines_csv(self) -> Path: return CFG["out"]["power"] / "turbines.csv"
+    def turbines_csv(self) -> Path: return HERE / "turbines.csv"
     @property
-    def power_csv(self) -> Path: return CFG["out"]["power"] / "power_obs.csv"
+    def power_csv(self) -> Path: return HERE / "power_obs.csv"
 
 
 def to_180(lon):

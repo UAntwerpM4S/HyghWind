@@ -20,6 +20,9 @@
 !power/boz_coordinates/*.csv
 !power/turbine_specs.csv
 
+# Downloaded observations; provenance is in power/README.md
+power/observations/
+
 # Checkpoints
 *.ckpt
 
@@ -34,9 +37,6 @@ token.txt
 **/logs/
 **/.hydra/
 **/profiler/
-
-# Everything the pipeline writes
-/data/
 
 # Env
 conda_envs/

@@ -12,13 +12,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import paths  # noqa: E402
-
-CFG = paths.load()
-OBS = CFG["out"]["power"] / "observations_3H.csv"
-FARMS = CFG["out"]["power"] / "farms.csv"
-TURB = CFG["out"]["power"] / "turbines.csv"
+POWER = Path(__file__).resolve().parents[1] / "power"
+OBS = POWER / "observations_3H.csv"
+FARMS = POWER / "farms.csv"
+TURB = POWER / "turbines.csv"
 YEARS = [2022, 2023]
 MAX_LAG = 4
 

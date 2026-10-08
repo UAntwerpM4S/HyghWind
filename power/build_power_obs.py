@@ -24,14 +24,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import paths  # noqa: E402
+HERE = Path(__file__).resolve().parent
 
-CFG = paths.load()
-
-FARMS_CSV = CFG["out"]["power"] / "farms.csv"
-RAW_CSV = CFG["out"]["power"] / "observations_3H.csv"
-OUT_CSV = CFG["out"]["power"] / "power_obs.csv"
+FARMS_CSV = HERE / "farms.csv"
+RAW_CSV = HERE / "observations_3H.csv"
+OUT_CSV = HERE / "power_obs.csv"
 
 CF_MAX = 1.05
 
