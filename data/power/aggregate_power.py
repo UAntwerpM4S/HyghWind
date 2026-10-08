@@ -21,7 +21,7 @@ import pandas as pd
 
 HERE = Path(__file__).resolve().parent
 UK_DIR = HERE / "observations" / "uk"
-BE_FILE = next((HERE / "observations" / "be").glob("BE_offshore_per_unit_3H_meanMW*.csv"))
+BE_DIR = HERE / "observations" / "be"
 OUT = HERE / "observations_3H.csv"
 
 # Nost (2025) S1 Table, "Period". Non-contiguous entries are his, not typos.
@@ -87,7 +87,13 @@ def aggregate_uk(path):
 def main():
     files = sorted(p for p in UK_DIR.glob("*.csv") if not p.name.startswith("."))
     if not files:
-        raise SystemExit(f"no CSVs in {UK_DIR}")
+        raise SystemExit(f"no UK observations in {UK_DIR}\n"
+                         f"download doi:10.5061/dryad.w6m905qzk into that directory")
+    be_files = sorted(BE_DIR.glob("BE_offshore_per_unit_3H_meanMW*.csv"))
+    if not be_files:
+        raise SystemExit(f"no Belgian observations in {BE_DIR}\n"
+                         f"expected BE_offshore_per_unit_3H_meanMW*.csv -- 3-hourly means of "
+                         f"ENTSO-E actual generation per production unit")
 
     unknown = [p.stem for p in files if p.stem not in ALLOWED_YEARS]
     if unknown:
@@ -104,11 +110,11 @@ def main():
     uk = pd.DataFrame(uk)
     uk.index = uk.index.tz_localize("UTC")
 
-    be = pd.read_csv(BE_FILE, index_col=0, parse_dates=True)
+    be = pd.read_csv(be_files[0], index_col=0, parse_dates=True)
     be.index = be.index + pd.Timedelta(hours=3)        # start-labelled -> end-labelled
     for col, start in BELGIUM_STARTS.items():
         be.loc[be.index < pd.Timestamp(start, tz="UTC") + pd.Timedelta(hours=3), col] = np.nan
-    print(f"BE: {be.shape[1]} farms from {BE_FILE.name}, shifted +3h to the end-label convention")
+    print(f"BE: {be.shape[1]} farms from {be_files[0].name}, shifted +3h to the end-label convention")
 
     out = be.join(uk, how="outer")
     OUT.parent.mkdir(parents=True, exist_ok=True)

@@ -10,10 +10,10 @@ Two categories, and they live in different places.
 
 | path | what | where from |
 |---|---|---|
-| `power/boz_coordinates/*.csv` | Belgian turbine coordinates, one file per farm, `NAME,LONGITUDE,LATITUDE` | supplied by a colleague; no script generates them |
-| `power/turbine_specs.csv` | turbine type → rotor diameter | hand-curated |
-| `power/osm/UKWindfarms.geojson` | ~17k unnamed turbine points | overpass-turbo, query (1) in `osm/overpass_query.txt` |
-| `power/osm/UKPolygoncoordinates.geojson` | named plant boundaries | overpass-turbo, query (2) |
+| `data/power/boz_coordinates/*.csv` | Belgian turbine coordinates, one file per farm, `NAME,LONGITUDE,LATITUDE` | supplied by a colleague; no script generates them |
+| `data/power/turbine_specs.csv` | turbine type → rotor diameter | hand-curated |
+| `data/power/osm/UKWindfarms.geojson` | ~17k unnamed turbine points | overpass-turbo, query (1) in `osm/overpass_query.txt` |
+| `data/power/osm/UKPolygoncoordinates.geojson` | named plant boundaries | overpass-turbo, query (2) |
 
 These are inputs with no generator anywhere in the repo, so they are tracked by explicit
 `.gitignore` negation. Add them locally, commit, push; the server gets them by pulling.
@@ -26,8 +26,8 @@ has the corrected queries.
 
 | path | what | where from |
 |---|---|---|
-| `power/observations/uk/` | 31 half-hourly CSVs + `README.md` | Dryad [doi:10.5061/dryad.w6m905qzk](https://doi.org/10.5061/dryad.w6m905qzk), CC0 |
-| `power/observations/be/` | per-unit Belgian generation | written by `download/entsoe_be.py` |
+| `data/power/observations/uk/` | 31 half-hourly CSVs + `README.md` | Dryad [doi:10.5061/dryad.w6m905qzk](https://doi.org/10.5061/dryad.w6m905qzk), CC0 |
+| `data/power/observations/be/` | per-unit Belgian generation, 3-hourly means, `BE_offshore_per_unit_3H_meanMW_<from>_to_<to>.csv` | ENTSO-E Transparency Platform, actual generation per production unit; no downloader is carried into this repo |
 
 ~53 MB, immutable, and publicly downloadable, so it is referenced by DOI rather than committed.
 Copy **all 31 files**, including the farms that end up excluded: the exclusion then lives in the
@@ -38,7 +38,7 @@ database right.*
 
 ## Where things are written
 
-Every script writes beside itself, into `power/`, and the outputs are gitignored by file type:
+Every script writes beside itself, into `data/power/`, and the outputs are gitignored by file type:
 `coordinates/`, `farms.csv`, `turbines.csv`, `observations_3H.csv`, `power_obs.csv`,
 `power_{cerra,era5}_src.zarr`. Nothing needs configuring.
 
@@ -48,10 +48,10 @@ machine with a gitignored `paths.local.yaml` if needed.
 
 ## OSM export, 2026-10-07
 
-`power/osm/fetch.py` downloads both layers and writes GeoJSON. One command, no browser:
+`data/power/osm/fetch.py` downloads both layers and writes GeoJSON. One command, no browser:
 
 ```bash
-python power/osm/fetch.py && python power/osm/check_export.py
+python data/power/osm/fetch.py && python data/power/osm/check_export.py
 ```
 
 Current snapshot: **21,094 turbine points** (49.00–60.80 N, −7.99–4.00 E) and **112 plant
@@ -67,13 +67,13 @@ grids, so it runs **on the server** -- and stages 1-4 must be run there too, sin
 outputs live in the working tree of whichever machine ran them.
 
 ```bash
-python power/extract_turbines.py     # 1  OSM point-in-polygon -> per-farm coordinates
-python power/farm_metadata.py        # 2  + Belgian coordinates -> farms.csv, turbines.csv
-python power/aggregate_power.py      # 3  UK + BE observations -> observations_3H.csv
-python power/build_power_obs.py      # 4  -> power_obs.csv, one column per farm
-python tests/test_time_alignment.py  #    BE and UK on the same clock
+python data/power/extract_turbines.py   # 1  OSM point-in-polygon -> per-farm coordinates
+python data/power/farm_metadata.py      # 2  + Belgian coordinates -> farms.csv, turbines.csv
+python data/power/aggregate_power.py    # 3  UK + BE observations -> observations_3H.csv
+python data/power/build_power_obs.py    # 4  -> power_obs.csv, one column per farm
+python tests/test_time_alignment.py     #    BE and UK on the same clock
 
-python power/build_power.py          # 5  SERVER ONLY: -> power_{cerra,era5}_src.zarr
+python data/power/build_power.py        # 5  SERVER ONLY: -> power_{cerra,era5}_src.zarr
 ```
 
 Stage 5 needs `cerra_weather` and `era5_weather` from `paths.yaml` to resolve. It fails
