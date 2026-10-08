@@ -27,6 +27,7 @@ def load():
     local = ROOT / "paths.local.yaml"
     if local.exists():
         _merge(cfg, yaml.safe_load(local.read_text()) or {})
-    cfg = _resolve(cfg, str(cfg["root"]))
+    root = Path(cfg["root"])
+    cfg = _resolve(cfg, str(root if root.is_absolute() else ROOT / root))
     cfg["repo"] = ROOT
     return cfg

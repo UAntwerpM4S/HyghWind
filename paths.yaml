@@ -1,9 +1,10 @@
 # Every filesystem location HyghWind touches. Nothing else hardcodes a path.
 #
-# `root` is the only entry most users change. The `external` block points at inputs
-# produced elsewhere; on a fresh install those are the directories you download into.
+# `root` holds everything this pipeline writes. A relative path is resolved against the
+# repository, so the same file works on every machine. The `external` block points at
+# inputs produced elsewhere; on a fresh install those are what you download into.
 
-root: /mnt/weatherloss/HyghWind
+root: data
 
 # Written by this pipeline, all relative to root unless given as absolute paths.
 out:

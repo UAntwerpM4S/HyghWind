@@ -35,6 +35,9 @@ token.txt
 **/.hydra/
 **/profiler/
 
+# Everything the pipeline writes
+/data/
+
 # Env
 conda_envs/
 .venv
