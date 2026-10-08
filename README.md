@@ -43,7 +43,7 @@ identical in every other respect.
                                       │
                             graphs/graph.yaml ──► HyghWindgraph.pt
                                       │
-                   training/{Wx25CF300,RegularWeather}/*.yaml
+        training/train.py {Wx25CF300,RegularWeather} {pretrain,finetune}
                                       │
                            inference/inference_loop.py ──► forecast_*.nc
                                       │
@@ -119,5 +119,4 @@ and `data/power/boz_coordinates/` — are tracked explicitly.
 ## Status
 
 Under construction. Built so far: `environment/`, `data/power/`, `data/Anemoidatasets/`, `graphs/`,
-`tests/`, and `training/masked_forecaster.py`. Still to come: the rest of `training/`, `inference/`,
-`verification/`.
+`training/`, `tests/`. Still to come: `inference/`, `verification/`.
