@@ -61,3 +61,13 @@ decoder, strip `cf_index`/`cf_hidden`, and silently drop `training.optimizer.bet
 Both train on 2020-01 → 2024-01, validate on 2024-02 → 2024-07 and test on 2024-08 → 2025-07. They
 still differ in decoder, loss, weights and task, so comparing them answers "which system forecasts
 better", not "what does the power objective cost the weather".
+
+## Reading the validation curves
+
+All four log the same metrics, MSE and MAE per variable, so the curves of the two runs can be
+laid side by side. They are monitoring only: no gradient, no checkpoint selection.
+
+The metric is a node-weighted SUM over the grid with weights normalised over all ~77k nodes, and
+cells without a target drop out without renormalising. For the weather that costs a constant
+factor; for `capacityfactor`, which has a target at only ~0.2% of the nodes, the number is
+scaled down by that share. Read its trend, not its value. Power is scored in `verification/`.

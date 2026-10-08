@@ -523,6 +523,10 @@ training:
       _target_: anemoi.training.losses.MSELoss
       scalers: ['node_weights']
       ignore_nans: true
+    mae:
+      _target_: anemoi.training.losses.MAELoss
+      scalers: ['node_weights']
+      ignore_nans: true
 
   scalers:
     general_variable:

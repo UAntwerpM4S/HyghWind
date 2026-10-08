@@ -558,9 +558,12 @@ training:
               'nan_mask_weights']
 
   validation_metrics:
-    huber:
-      _target_: anemoi.training.losses.HuberLoss
-      delta: 0.25
+    mse:
+      _target_: anemoi.training.losses.MSELoss
+      scalers: ['node_weights']
+      ignore_nans: true
+    mae:
+      _target_: anemoi.training.losses.MAELoss
       scalers: ['node_weights']
       ignore_nans: true
 
