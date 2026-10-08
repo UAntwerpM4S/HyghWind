@@ -44,7 +44,7 @@ import zarr
 from anemoi.datasets import open_dataset
 from scipy.spatial import cKDTree
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import paths  # noqa: E402
 
 CFG = paths.load()

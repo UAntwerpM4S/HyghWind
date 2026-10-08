@@ -17,11 +17,11 @@
 *.out
 
 # ...except these: inputs with no generator in this repo
-!power/boz_coordinates/*.csv
-!power/turbine_specs.csv
+!data/power/boz_coordinates/*.csv
+!data/power/turbine_specs.csv
 
-# Downloaded observations; provenance is in power/README.md
-power/observations/
+# Downloaded observations; provenance is in data/power/README.md
+data/power/observations/
 
 # Checkpoints
 *.ckpt

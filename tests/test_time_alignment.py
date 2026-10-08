@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-POWER = Path(__file__).resolve().parents[1] / "power"
+POWER = Path(__file__).resolve().parents[1] / "data" / "power"
 OBS = POWER / "observations_3H.csv"
 FARMS = POWER / "farms.csv"
 TURB = POWER / "turbines.csv"
