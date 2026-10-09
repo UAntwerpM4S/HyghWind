@@ -45,9 +45,9 @@ identical in every other respect.
                                       │
         training/train.py {Wx25CF300,RegularWeather} {pretrain,finetune}
                                       │
-                           inference/inference_loop.py ──► forecast_*.nc
+        inference/forecast.py <checkpoint> {validation,test} ──► forecast_*.nc
                                       │
-                               verification/verify_*.py
+         verification/validate.py <runs>  ──► chosen epoch ──► test forecasts
 ```
 
 Stages run in that order. The dataset recipes live in `data/Anemoidatasets/`. `download/` and
@@ -119,4 +119,4 @@ and `data/power/boz_coordinates/` — are tracked explicitly.
 ## Status
 
 Under construction. Built so far: `environment/`, `data/power/`, `data/Anemoidatasets/`, `graphs/`,
-`training/`, `tests/`. Still to come: `inference/`, `verification/`.
+`training/`, `inference/`, `verification/validate.py`, `tests/`. Still to come: test-year verification.
