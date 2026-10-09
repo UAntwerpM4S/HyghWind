@@ -85,12 +85,13 @@ def main():
     for run in runs:
         for epoch, ckpt in forecast.finetune_checkpoints(run).items():
             out_dir = forecast.run(ckpt, "validation")
-            p_err, p_long, w_err = [], [], []
+            p_err, p_long, w_err, scored = [], [], [], 0
             sse, n = np.zeros(len(WEATHER_VARS)), np.zeros(len(WEATHER_VARS))
             for init in inits:
                 nc = out_dir / f"forecast_{init:%Y%m%d%H%M%S}.nc"
                 if not nc.exists():
                     continue
+                scored += 1
                 with xr.open_dataset(nc) as f:
                     if t2f is None:
                         flat, flon = np.asarray(f.latitude.values, float), to_180(f.longitude.values)
@@ -118,7 +119,7 @@ def main():
             rows.append({"run": run, "epoch": epoch,
                          "power": np.mean(p_err) if p_err else np.nan,
                          "long": np.mean(p_long) if p_long else np.nan,
-                         "wind": np.mean(w_err), "cases": len(p_err),
+                         "wind": np.mean(w_err), "inits": scored,
                          **{v: np.sqrt(sse[i] / n[i]) for i, v in enumerate(WEATHER_VARS)}})
 
     df = pd.DataFrame(rows)
@@ -127,7 +128,7 @@ def main():
     pd.set_option("display.width", 250)
     for run, g in df.groupby("run", sort=False):
         print(f"\n{run}   (* = best over all runs shown)")
-        t = g[["epoch", *cols, "cases"]].copy()
+        t = g[["epoch", *cols, "inits"]].copy()
         for c in cols:
             t[c] = [f"{v:.4g}{'*' if np.isclose(v, best[c]) else ''}" for v in g[c]]
         print(t.rename(columns={"power": f"{REGION} power %", "long": f"+{LONG_FROM}h %",
@@ -146,7 +147,8 @@ def main():
     ax[2].set(xlabel="epoch", ylabel="mean RMSE above best [%]", title="whole-domain weather")
     for a in ax:
         a.grid(alpha=0.3)
-        a.legend(fontsize=7)
+        if a.lines:
+            a.legend(fontsize=7)
     fig.tight_layout()
     out = HERE / f"validate_{'_'.join(runs)}.png"
     fig.savefig(out, dpi=150)
