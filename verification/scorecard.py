@@ -3,8 +3,10 @@
 
     python verification/scorecard.py RegularWeather                 # absolute RMSE
     python verification/scorecard.py Wx25CF300 RegularWeather       # skill of the first against the last
+    python verification/scorecard.py RegularWeather /path/to/old/forecasts
 
-Reads inference/<run>/test/<epoch>/ (exactly one epoch folder per run). With several runs only
+A run name reads inference/<run>/test/<epoch>/ (exactly one epoch folder); a folder path reads the
+forecast_*.nc in that folder, labelled <parent>/<folder>. With several runs only
 the inits every run has are scored, so the comparison is paired. Truth is CERRA (cerra_power).
 
     skill = RMSE_run / RMSE_reference - 1        negative = run better
@@ -51,10 +53,13 @@ def to_180(lon):
 
 
 def test_files(run):
+    if Path(run).is_dir():
+        d = Path(run).resolve()
+        return f"{d.parent.name}/{d.name}", d, {p.name: p for p in d.glob("forecast_*.nc")}
     dirs = sorted((ROOT / "inference" / run / "test").glob("e*"))
     if len(dirs) != 1:
         raise SystemExit(f"{run}: expected one epoch folder in inference/{run}/test, found {[d.name for d in dirs]}")
-    return dirs[0], {p.name: p for p in dirs[0].glob("forecast_*.nc")}
+    return run, dirs[0], {p.name: p for p in dirs[0].glob("forecast_*.nc")}
 
 
 def score_block(args):
@@ -116,14 +121,18 @@ def heatmaps(ax_row, skill, title):
 
 
 def main():
-    runs = sys.argv[1:]
-    if not runs:
+    if len(sys.argv) < 2:
         raise SystemExit(__doc__)
     k = paths.locations()
-    found = {r: test_files(r) for r in runs}
+    found = {label: (d, f) for label, d, f in map(test_files, sys.argv[1:])}
+    runs = list(found)
+    if len(runs) != len(sys.argv) - 1:
+        raise SystemExit(f"two inputs share a label: {sys.argv[1:]}")
     names = sorted(set.intersection(*(set(f) for _, f in found.values())))
+    if not names:
+        raise SystemExit("no forecast init is common to all inputs")
     for r, (d, f) in found.items():
-        print(f"{r}: {d.relative_to(ROOT)}, {len(f)} forecasts")
+        print(f"{r}: {d}, {len(f)} forecasts")
     print(f"scoring {len(names)} inits common to all runs, leads +{LEADS[0]}..+{LEADS[-1]} h\n")
 
     truth = open_dataset(k["cerra_power"])
@@ -150,7 +159,7 @@ def main():
             print(scores[r][reg][PRINT_LEADS].to_string(float_format=lambda x: f"{x:.4g}"))
             print()
 
-    out = HERE / f"scorecard_{'_'.join(runs)}.png"
+    out = HERE / f"scorecard_{'_'.join(runs).replace('/', '-')}.png"
     if len(runs) == 1:
         s = scores[runs[0]]
         show = ["z_500", "z_850", "t_850", "u_850", "q_850", "msl", "t2m", "ws10", "ws100", "mcc"]
