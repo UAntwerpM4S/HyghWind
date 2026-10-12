@@ -46,7 +46,7 @@ TRANSFORMER = {
     "old CERRA transformer (RW20K wind)": (
         "/mnt/weatherloss/WindPower/inference/WPDistr/CERRATransformerMAENoRated_RW20K_2020", 3),
 }
-POWERTRANSFORMER = {"power transformer (RegularWeather wind)": "powertransformer/output/RegularWeather-e019.nc"}
+PT_RUN = "RegularWeather-e019"           # forecasts the power transformer was applied to
 CURVE_FIT = ("2020-01-01 00:00", "2024-01-31 21:00")
 BIN_WIDTH = 0.5
 MIN_BIN = 30
@@ -57,7 +57,12 @@ N_WORKERS = 8
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "powertransformer"))
 import paths  # noqa: E402
+from train import VARIANTS  # noqa: E402
+
+POWERTRANSFORMER = {f"power transformer {v} (RW wind)": f"powertransformer/output/{PT_RUN}-{v}.nc"
+                    for v in VARIANTS}         # one entry per variant in train.py; missing files skipped
 
 
 def to_180(lon):
@@ -191,6 +196,9 @@ def main():
     tables = {}
     for name, rel in POWERTRANSFORMER.items():
         path = ROOT / rel
+        if not path.exists():
+            print(f"skipped {name}: no {rel}")
+            continue
         with xr.open_dataset(path) as f:
             assert list(f.lead_time.values) == LEADS, f"{rel}: leads {list(f.lead_time.values)}"
             tables[name] = pd.DataFrame(f.power_pred.values, index=pd.DatetimeIndex(f.init.values))
@@ -199,8 +207,8 @@ def main():
     print()
     for name, (kind, d, files, _) in methods.items():
         print(f"{name:42s} {len(files):5d} forecasts  {d}" + (f"  (scored vs obs +{shift[name]} h)" if shift[name] else ""))
-    for name, rel in POWERTRANSFORMER.items():
-        print(f"{name:42s} {len(tables[name]):5d} forecasts  {ROOT / rel}")
+    for name, tab in tables.items():
+        print(f"{name:42s} {len(tab):5d} forecasts  {ROOT / POWERTRANSFORMER[name]}")
     print(f"{len(inits)} inits common to all methods\n")
 
     idx = {name: grid_map(next(iter(m[2].values())), lat[cells], lon[cells]) for name, m in methods.items()}

@@ -20,9 +20,33 @@ context. Trained once, no retraining per run. HyghWind version of WindPowerTrans
 
 ```bash
 python powertransformer/build_cerra_cells.py      # -> powertransformer/cerra_cells_BE.nc
-python powertransformer/train.py                  # -> powertransformer/checkpoints/cerra_mae_norated.pt
-python powertransformer/apply.py RegularWeather   # -> powertransformer/output/RegularWeather-e019.nc
+python powertransformer/train.py                  # -> powertransformer/checkpoints/base.pt
+python powertransformer/apply.py RegularWeather   # -> powertransformer/output/RegularWeather-e019-base.nc
 python powertransformer/apply.py /path/to/old/forecasts
+```
+
+## Ablation
+
+`train.py <variant>` / `apply.py <forecasts> <variant>`, with the variants in `train.py`:
+
+| variant | change from base | parameters |
+|---|---|---|
+| `base` | 64 channels, 4 heads, 2 blocks | ~100k |
+| `narrow` | 32 channels | ~26k |
+| `wide` | 128 channels | ~400k |
+| `deep` | 4 blocks | ~200k |
+| `seed1` | base on seed 1 | ~100k |
+
+`seed1` is the yardstick: a variant that differs from `base` by less than `seed1` does is noise.
+
+**Keeping only the winner.** `VARIANTS` in `train.py` is the only list; `power.py` reads it. To
+keep one model: put the winner's settings in `BASE`, delete the other rows of `VARIANTS`, and
+clear the gitignored files (`rm powertransformer/checkpoints/* powertransformer/output/*`), then
+`train.py` + `apply.py` once more. Retraining takes minutes and leaves `base.pt` matching the code.
+
+```bash
+for v in base narrow wide deep seed1; do python powertransformer/train.py $v && python powertransformer/apply.py RegularWeather $v; done
+python verification/power.py          # every variant that exists, on the same paired sample
 ```
 
 `apply.py` prints the BE total MAE (% of capacity) over leads +3 … +33 h (the range the old

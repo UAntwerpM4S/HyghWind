@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Convert a run's test-year forecast wind to power with the power transformer; score the BE total.
 
-    python powertransformer/apply.py RegularWeather
+    python powertransformer/apply.py RegularWeather                  # the base model
+    python powertransformer/apply.py RegularWeather wide             # an ablation variant
     python powertransformer/apply.py /path/to/old/forecasts
 
 A run name reads inference/<run>/test/<epoch>/; a folder path reads its forecast_*.nc. The 6 wind
 variables are taken at the transformer's cells, the model predicts each cell's capacity
 factor over leads +3 .. +36 h, and the BE total is sum_cell cf x cell capacity.
 
-Writes powertransformer/output/<label>.nc (cf per init/lead/cell, BE total, observed total) and
+Writes powertransformer/output/<label>-<variant>.nc (cf per init/lead/cell, BE total, observed total) and
 prints BE MAE as % of capacity -- over leads +3..+33 h, the old reporting range, and +3..+36 h --
 plus RMSE, bias and MAE per lead. Observations are end-labelled, like the forecast valid time.
 """
@@ -26,7 +27,7 @@ import xarray as xr
 from scipy.spatial import cKDTree
 
 from model import TemporalTransformer
-from train import CKPT, features
+from train import VARIANTS, ckpt_path, features
 
 N_WORKERS = 8
 REGION = "BE"
@@ -64,11 +65,15 @@ def read_wind(job):
 
 
 def main():
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         raise SystemExit(__doc__)
+    variant = sys.argv[2] if len(sys.argv) == 3 else "base"
+    if variant not in VARIANTS:
+        raise SystemExit(f"unknown variant {variant!r}; choose from {list(VARIANTS)}")
     label, folder = forecast_dir(sys.argv[1])
-    ck = torch.load(CKPT, map_location="cpu", weights_only=False)
-    md5 = hashlib.md5(CKPT.read_bytes()).hexdigest()[:12]
+    ckpt = ckpt_path(variant)
+    ck = torch.load(ckpt, map_location="cpu", weights_only=False)
+    md5 = hashlib.md5(ckpt.read_bytes()).hexdigest()[:12]
     files = sorted(folder.glob("forecast_*.nc"))
     inits = pd.DatetimeIndex([pd.to_datetime(re.search(r"(\d{14})", p.name).group(1), format="%Y%m%d%H%M%S")
                               for p in files])
@@ -79,7 +84,7 @@ def main():
     dist, cells = cKDTree(np.c_[flon, flat]).query(np.c_[to_180(ck["cell_lon"]), ck["cell_lat"]], k=1)
     if dist.max() > 1e-4:
         raise SystemExit(f"transformer cells not on the forecast grid (max offset {dist.max():.2e} deg)")
-    print(f"{label}: {len(files)} forecasts in {folder}\ncheckpoint {CKPT.name} (md5 {md5}, epoch {ck['epoch']}), "
+    print(f"{label}: {len(files)} forecasts in {folder}\ncheckpoint {ckpt.name} (md5 {md5}, epoch {ck['epoch']}), "
           f"{len(cells)} cells, {ck['cap_cell'].sum():.1f} MW")
 
     with Pool(N_WORKERS) as pool:
@@ -115,14 +120,14 @@ def main():
     per = [np.abs(err[:, k][ok[:, k]]).mean() / cap * 100 for k in range(L)]
     print("  MAE per lead (%): " + "  ".join(f"+{h}h {m:.2f}" for h, m in zip(leads, per)))
 
-    out = HERE / "output" / f"{label}.nc"
+    out = HERE / "output" / f"{label}-{variant}.nc"
     out.parent.mkdir(exist_ok=True)
     xr.Dataset({"cf_pred": (("init", "lead_time", "cell"), cf.astype(np.float32)),
                 "power_pred": (("init", "lead_time"), total.astype(np.float32)),
                 "power_obs": (("init", "lead_time"), o.astype(np.float32)),
                 "cap_cell": ("cell", ck["cap_cell"])},
                coords={"init": inits, "lead_time": leads, "cell": np.arange(C)},
-               attrs={"forecasts": str(folder), "checkpoint": CKPT.name, "checkpoint_md5": md5,
+               attrs={"forecasts": str(folder), "checkpoint": ckpt.name, "checkpoint_md5": md5,
                       "region": REGION}).to_netcdf(out)
     print(f"\nwrote {out.relative_to(ROOT)}")
 

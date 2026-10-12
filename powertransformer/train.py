@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """Train the power transformer: a learned power curve, CERRA wind -> observed capacity factor, per cell.
 
-    python powertransformer/train.py
+    python powertransformer/train.py            # the base model
+    python powertransformer/train.py wide       # an ablation variant, see VARIANTS
 
-Reads powertransformer/cerra_cells_BE.nc, writes powertransformer/checkpoints/cerra_mae_norated.pt
+Reads powertransformer/cerra_cells_BE.nc, writes powertransformer/checkpoints/<variant>.pt
 (weights, standardisation stats, cell geometry -- everything apply.py needs).
+
+VARIANTS is a small ablation around the base: half and double the channels, twice the blocks,
+and the base on another seed -- the last says how far a score moves with nothing changed, the
+yardstick for the other three.
 
 Port of WindPowerTransformer's CERRA_mae_norated run: Loader.loader_prepare with norated.py's
 static features, Train_mae.py's loop. A sample is one (init, cell) window of 12 leads; one model
@@ -14,6 +19,7 @@ the lead axis; the loss is MAE over finite targets only. Best validation epoch i
 """
 
 import random
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -26,17 +32,26 @@ from model import TemporalTransformer
 WIND = ["ws100", "ws10", "wdir100_cos", "wdir100_sin", "wdir10_cos", "wdir10_sin"]
 STANDARDIZE = ["ws100", "ws10"]
 STATIC = ["cap_cell", "turbinecount"]
-MODEL = dict(model_dim=64, n_heads=4, num_layers=2, mlp_mult=4, dropout=0.1)
+BASE = dict(model_dim=64, n_heads=4, num_layers=2, mlp_mult=4, dropout=0.1)
+VARIANTS = {
+    "base": (BASE, 0),
+    "narrow": ({**BASE, "model_dim": 32}, 0),
+    "wide": ({**BASE, "model_dim": 128}, 0),
+    "deep": ({**BASE, "num_layers": 4}, 0),
+    "seed1": (BASE, 1),
+}
 BATCH = 64
 EPOCHS = 40
 LR = 3e-4
 WEIGHT_DECAY = 1e-4
 PATIENCE = 6
-SEED = 0
 
 HERE = Path(__file__).resolve().parent
 DATA = HERE / "cerra_cells_BE.nc"
-CKPT = HERE / "checkpoints" / "cerra_mae_norated.pt"
+
+
+def ckpt_path(variant):
+    return HERE / "checkpoints" / f"{variant}.pt"
 
 
 def fill_leads(x):
@@ -102,7 +117,12 @@ def run_epoch(model, loader, device, opt=None):
 
 
 def main():
-    random.seed(SEED); np.random.seed(SEED); torch.manual_seed(SEED); torch.cuda.manual_seed_all(SEED)
+    variant = sys.argv[1] if len(sys.argv) > 1 else "base"
+    if variant not in VARIANTS:
+        raise SystemExit(f"unknown variant {variant!r}; choose from {list(VARIANTS)}")
+    model_cfg, seed = VARIANTS[variant]
+    ckpt = ckpt_path(variant)
+    random.seed(seed); np.random.seed(seed); torch.manual_seed(seed); torch.cuda.manual_seed_all(seed)
     ds = xr.open_dataset(DATA)
     wind = np.stack([ds[v].values for v in WIND], -1)
     y = ds["cf_obs"].values.astype(np.float32)
@@ -126,11 +146,12 @@ def main():
             "val": DataLoader(sets["val"], BATCH, shuffle=False, num_workers=2)}
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = TemporalTransformer(input_dim=X.shape[3], **MODEL).to(device)
+    model = TemporalTransformer(input_dim=X.shape[3], **model_cfg).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=WEIGHT_DECAY)
-    print(f"model {sum(p.numel() for p in model.parameters()) / 1e3:.0f}k params on {device}\n")
+    print(f"variant {variant}: {model_cfg}, seed {seed}, "
+          f"{sum(p.numel() for p in model.parameters()) / 1e3:.0f}k params on {device}\n")
 
-    CKPT.parent.mkdir(exist_ok=True)
+    ckpt.parent.mkdir(exist_ok=True)
     best, wait = np.inf, 0
     for epoch in range(1, EPOCHS + 1):
         tl = run_epoch(model, load["train"], device, opt)
@@ -138,18 +159,19 @@ def main():
         mark = ""
         if vl < best:
             best, wait, mark = vl, 0, "  saved"
-            torch.save({"state_dict": model.state_dict(), "model": MODEL, "input_dim": X.shape[3],
+            torch.save({"state_dict": model.state_dict(), "model": model_cfg, "input_dim": X.shape[3],
+                        "variant": variant, "seed": seed,
                         "wind": WIND, "static": STATIC, "stats": stats, "epoch": epoch,
                         "grid_index": ds["grid_index"].values, "cell_lat": ds["cell_lat"].values,
                         "cell_lon": ds["cell_lon"].values, "cap_cell": ds["cap_cell"].values,
-                        "turbinecount": ds["turbinecount"].values, "leads": ds["lead_time"].values}, CKPT)
+                        "turbinecount": ds["turbinecount"].values, "leads": ds["lead_time"].values}, ckpt)
         else:
             wait += 1
         print(f"epoch {epoch:2d}  train MAE {tl:.4f}  val MAE {vl:.4f}{mark}", flush=True)
         if wait >= PATIENCE:
             print(f"early stop: no improvement for {PATIENCE} epochs")
             break
-    print(f"\nbest val MAE {best:.4f} -> {CKPT.relative_to(HERE.parent)}")
+    print(f"\nbest val MAE {best:.4f} -> {ckpt.relative_to(HERE.parent)}")
 
 
 if __name__ == "__main__":
