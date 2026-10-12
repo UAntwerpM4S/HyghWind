@@ -55,3 +55,16 @@ every Belgian farm reports), MAE (% of 2261 MW), RMSE, bias, σ-ratio and correl
   observations, so it is scored against the observation 3 h later.
 
 Everything is end-labelled: the curve is read at the window-mean wind ½[ws(t−3 h) + ws(t)].
+
+## Local or domain-wide: `biasring.py`
+
+```bash
+python verification/biasring.py                            # Wx25CF300 vs RegularWeather
+python verification/biasring.py <run> <reference>
+```
+
+Bias, RMSE and centred RMSE of ws100, ws10, u/v at 1000 hPa, msl and t2m, grouped by distance
+from the nearest Belgian farm cell: the 15 farm cells, ≤ 25 km, 25–75 km, 75–200 km, > 200 km
+(UK farm cells left out — they are trained too). The figure plots the run's bias minus the
+reference's per group: a step at the farm cells means a local change where power is trained, a
+decay with distance means it spreads through the model.
