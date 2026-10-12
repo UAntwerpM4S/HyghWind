@@ -36,7 +36,8 @@ import zarr
 from scipy.spatial import cKDTree
 
 DIRECT = {"Wx25CF300 head": "Wx25CF300"}
-CURVE = {"measured curve (RegularWeather wind)": "RegularWeather"}
+CURVE = {"measured curve (RegularWeather wind)": "RegularWeather",
+         "measured curve (Wx25CF300 wind)": "Wx25CF300"}
 PT_RUN = "RegularWeather-e019"           # forecasts the power transformer was applied to
 CURVE_FIT = ("2020-01-01 00:00", "2024-01-31 21:00")
 BIN_WIDTH = 0.5
