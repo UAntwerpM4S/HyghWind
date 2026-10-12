@@ -7,8 +7,8 @@ Methods (edit the settings below):
   direct       a run's own capacityfactor head, P = sum_cell cf x cell capacity
   curve        the farms' MEASURED power curves (IEC method of bins) on a run's forecast ws100
   transformer  capacityfactor written into copies of forecast files by WindPowerTransformer's
-               write_inference_norated.py (the old CERRA transformer); the retrained
-               powertransformer/ version will be added here once it exists
+               write_inference_norated.py (the old CERRA transformer)
+  powertransformer  the BE total from powertransformer/apply.py's output file
 
 Observations are end-labelled: obs at t = mean over [t-3h, t). Every method is held to that:
   - the curve is read at the window-mean farm wind 1/2[ws(t-3h) + ws(t)], the convention it
@@ -46,6 +46,7 @@ TRANSFORMER = {
     "old CERRA transformer (RW20K wind)": (
         "/mnt/weatherloss/WindPower/inference/WPDistr/CERRATransformerMAENoRated_RW20K_2020", 3),
 }
+POWERTRANSFORMER = {"power transformer (RegularWeather wind)": "powertransformer/output/RegularWeather-e019.nc"}
 CURVE_FIT = ("2020-01-01 00:00", "2024-01-31 21:00")
 BIN_WIDTH = 0.5
 MIN_BIN = 30
@@ -187,10 +188,19 @@ def main():
         d, files = test_files(src)
         methods[name] = ("transformer", d, files, cap_cell)
         shift[name] = h
-    inits = sorted(set.intersection(*(set(m[2]) for m in methods.values())))
+    tables = {}
+    for name, rel in POWERTRANSFORMER.items():
+        path = ROOT / rel
+        with xr.open_dataset(path) as f:
+            assert list(f.lead_time.values) == LEADS, f"{rel}: leads {list(f.lead_time.values)}"
+            tables[name] = pd.DataFrame(f.power_pred.values, index=pd.DatetimeIndex(f.init.values))
+        shift[name] = 0
+    inits = sorted(set.intersection(*(set(m[2]) for m in methods.values()), *(set(t.index) for t in tables.values())))
     print()
     for name, (kind, d, files, _) in methods.items():
         print(f"{name:42s} {len(files):5d} forecasts  {d}" + (f"  (scored vs obs +{shift[name]} h)" if shift[name] else ""))
+    for name, rel in POWERTRANSFORMER.items():
+        print(f"{name:42s} {len(tables[name]):5d} forecasts  {ROOT / rel}")
     print(f"{len(inits)} inits common to all methods\n")
 
     idx = {name: grid_map(next(iter(m[2].values())), lat[cells], lon[cells]) for name, m in methods.items()}
@@ -200,6 +210,8 @@ def main():
 
     N, L = len(inits), len(LEADS)
     pred = {n: np.stack([res[t][n] for t in inits]) for n in methods}
+    pred.update({n: tab.loc[inits].to_numpy(float) for n, tab in tables.items()})
+    methods = {**methods, **{n: None for n in tables}}
     vt = np.array(inits, dtype="datetime64[ns]")[:, None] + (np.asarray(LEADS, "int64") * 3_600_000_000_000).astype("timedelta64[ns]")
     o = {n: total.reindex(pd.DatetimeIndex((vt + np.timedelta64(shift[n], "h")).ravel())).to_numpy().reshape(N, L)
          for n in methods}
