@@ -37,3 +37,21 @@ have, so the comparison is paired.
 With one run it plots RMSE against lead for ten key variables. With several it draws the
 GraphCast-style skill heatmap, `RMSE_run / RMSE_reference − 1` (negative = run better, colour
 clipped at ±10 %, true values written in the cells), the last-named run being the reference.
+
+## Test-year power: `power.py`
+
+```bash
+python verification/power.py
+```
+
+The Belgian total from every method on one paired sample (common inits; a case counts only when
+every Belgian farm reports), MAE (% of 2261 MW), RMSE, bias, σ-ratio and correlation pooled over
++3 … +33 h and +3 … +36 h, plus MAE per lead and one PNG. Methods are set at the top:
+
+- **direct**: a run's own capacityfactor head (Wx25CF300);
+- **measured curve**: each farm's IEC method-of-bins curve, fitted on CERRA wind vs observed power
+  over 2020-01 … 2024-01, applied to a run's forecast ws100 (RegularWeather);
+- **transformer**: the old CERRA transformer's output folder. It was trained on start-labelled
+  observations, so it is scored against the observation 3 h later.
+
+Everything is end-labelled: the curve is read at the window-mean wind ½[ws(t−3 h) + ws(t)].

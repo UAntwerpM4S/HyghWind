@@ -11,8 +11,8 @@ the inits every run has are scored, so the comparison is paired. Truth is CERRA 
 
     skill = RMSE_run / RMSE_reference - 1        negative = run better
 
-Regions: "domain" = all 72 668 inner cells; "BE" = the cells holding the Belgian farms, found as
-build_power.py found them. Prints every number; saves verification/scorecard_<runs>.png.
+Regions: "domain" = all 72 668 inner cells; REGION = the cells holding that region's farms ("BE",
+"UK", or "all" for every farm), found as build_power.py found them. Prints every number; saves verification/scorecard_<runs>.png.
 
 Each worker takes a block of consecutive inits and keeps only the truth times still ahead of
 its current init, so every truth time is read about once per block and memory stays small.
@@ -35,7 +35,7 @@ PL_VARS = ["z", "t", "u", "v", "q"]
 LEVELS = [500, 600, 700, 750, 800, 850, 900, 950, 1000]
 SFC_VARS = ["t2m", "msl", "ws10", "ws100", "mcc"]
 LEADS = list(range(3, 37, 3))
-REGION = "BE"
+REGION = "BE"                    # farm cells scored besides the domain: "BE", "UK" or "all" (every farm)
 N_WORKERS = 8
 CLIP = 0.10                      # colour limit of the skill heatmap, +-10 %
 PRINT_LEADS = [3, 12, 24, 36]
@@ -144,7 +144,7 @@ def main():
 
     farms = pd.read_csv(ROOT / "data" / "power" / "farms.csv")
     tt = pd.read_csv(ROOT / "data" / "power" / "turbines.csv")
-    tt = tt[tt.farm.isin(farms[farms.region == REGION].farm)]
+    tt = tt if REGION == "all" else tt[tt.farm.isin(farms[farms.region == REGION].farm)]
     coslat = np.cos(np.radians(tlat.mean()))
     _, cell = cKDTree(np.c_[tlon * coslat, tlat]).query(
         np.c_[to_180(tt.longitude) * coslat, tt.latitude.to_numpy()], k=1)

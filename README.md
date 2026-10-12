@@ -119,4 +119,5 @@ and `data/power/boz_coordinates/` — are tracked explicitly.
 ## Status
 
 Under construction. Built so far: `environment/`, `data/power/`, `data/Anemoidatasets/`, `graphs/`,
-`training/`, `inference/`, `verification/validate.py`, `tests/`. Still to come: test-year verification.
+`training/`, `inference/`, `verification/` (validate, scorecard), `powertransformer/`, `tests/`.
+Still to come: test-year power verification.

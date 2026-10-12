@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""Test-year power: the Belgian total from every method, on one paired sample, per lead.
+
+    python verification/power.py
+
+Methods (edit the settings below):
+  direct       a run's own capacityfactor head, P = sum_cell cf x cell capacity
+  curve        the farms' MEASURED power curves (IEC method of bins) on a run's forecast ws100
+  transformer  capacityfactor written into copies of forecast files by WindPowerTransformer's
+               write_inference_norated.py (the old CERRA transformer); the retrained
+               powertransformer/ version will be added here once it exists
+
+Observations are end-labelled: obs at t = mean over [t-3h, t). Every method is held to that:
+  - the curve is read at the window-mean farm wind 1/2[ws(t-3h) + ws(t)], the convention it
+    was measured in;
+  - a method trained on the OLD start-labelled observations (obs at t = mean over [t, t+3h))
+    predicts at t what is now labelled t+3h, so it is scored against obs at t + shift_h.
+
+Measured curve: per farm, CERRA ws100 at the farm's cells (capacity-weighted, window-mean) against
+observed farm power over CURVE_FIT, median of each 0.5 m/s bin with >= MIN_BIN cases,
+interpolated between bin centres, 0 below the first bin, flat above the last.
+
+A case counts only when every Belgian farm reports at every observation a method needs, and only
+inits every method has are used -- one sample for all. Prints MAE (% of capacity), RMSE and bias
+(MW) per lead and pooled; saves verification/power_BE.png.
+"""
+
+import re
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from multiprocessing import Pool
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import xarray as xr
+import zarr
+from scipy.spatial import cKDTree
+
+DIRECT = {"Wx25CF300 head": "Wx25CF300"}
+CURVE = {"measured curve (RegularWeather wind)": "RegularWeather"}
+TRANSFORMER = {
+    "old CERRA transformer (RW20K wind)": (
+        "/mnt/weatherloss/WindPower/inference/WPDistr/CERRATransformerMAENoRated_RW20K_2020", 3),
+}
+CURVE_FIT = ("2020-01-01 00:00", "2024-01-31 21:00")
+BIN_WIDTH = 0.5
+MIN_BIN = 30
+LEADS = list(range(3, 37, 3))
+REGION = "BE"
+N_WORKERS = 8
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(ROOT))
+import paths  # noqa: E402
+
+
+def to_180(lon):
+    return (np.asarray(lon, float) + 180.0) % 360.0 - 180.0
+
+
+def init_of(p):
+    return pd.to_datetime(re.search(r"(\d{14})", p.name).group(1), format="%Y%m%d%H%M%S")
+
+
+def test_files(source):
+    d = Path(source)
+    if not d.is_dir():
+        dirs = sorted((ROOT / "inference" / source / "test").glob("e*"))
+        if len(dirs) != 1:
+            raise SystemExit(f"{source}: expected one epoch folder, found {[x.name for x in dirs]}")
+        d = dirs[0]
+    return d, {init_of(p): p for p in d.glob("forecast_*.nc")}
+
+
+def grid_map(path, lat, lon):
+    with xr.open_dataset(path) as f:
+        flat, flon = np.asarray(f.latitude.values, float), to_180(f.longitude.values)
+    dist, idx = cKDTree(np.c_[flon, flat]).query(np.c_[lon, lat], k=1)
+    if dist.max() > 1e-4:
+        raise SystemExit(f"{path.parent}: farm cells not on its grid")
+    return idx
+
+
+def fit_curves(z, names, dates, cells, W, obs, farms):
+    a, b = (dates.get_loc(pd.Timestamp(t)) for t in CURVE_FIT)
+    k = names.index("ws100")
+
+    def read(s):
+        return s, z["data"].get_orthogonal_selection((slice(s, min(s + 512, b + 1)), k, 0, cells))
+
+    ws = np.empty((b + 1 - a, cells.size), np.float32)
+    with ThreadPoolExecutor(8) as pool:
+        for s, block in pool.map(read, range(a, b + 1, 512)):
+            ws[s - a:s - a + block.shape[0]] = block
+    farm_ws = ws @ W.T
+    win = np.full_like(farm_ws, np.nan)
+    win[1:] = 0.5 * (farm_ws[:-1] + farm_ws[1:])
+    times = dates[a:b + 1]
+    edges = np.arange(0, 30 + BIN_WIDTH, BIN_WIDTH)
+    mid = 0.5 * (edges[:-1] + edges[1:])
+    curves = []
+    print(f"measured curves, {CURVE_FIT[0][:10]} .. {CURVE_FIT[1][:10]}, median of {BIN_WIDTH} m/s bins "
+          f"with >= {MIN_BIN} cases")
+    for i, f in enumerate(farms.farm):
+        o = obs[f].reindex(times).to_numpy(float)
+        m = np.isfinite(o) & np.isfinite(win[:, i])
+        idx = np.digitize(win[m, i], edges) - 1
+        val = np.array([np.median(o[m][idx == j]) if (idx == j).sum() >= MIN_BIN else np.nan
+                        for j in range(mid.size)])
+        use = np.isfinite(val)
+        curves.append((mid[use], val[use]))
+        cap = float(farms.capacity_mw.iloc[i])
+        print(f"  {f:14s} {m.sum():6d} cases {use.sum():3d} bins {mid[use][0]:5.2f}-{mid[use][-1]:5.2f} m/s  "
+              f"plateau {val[use].max() / cap * 100:5.1f}% of {cap:.1f} MW")
+    return curves
+
+
+def one_init(job):
+    init, sources = job
+    out = {}
+    for name, (kind, path, cells, extra) in sources.items():
+        with xr.open_dataset(path) as f:
+            pos = {pd.Timestamp(t): j for j, t in enumerate(f.time.values)}
+            var = "ws100" if kind == "curve" else "capacityfactor"
+            a = f[var].values[:, cells]
+        mw = np.full(len(LEADS), np.nan)
+        for k, h in enumerate(LEADS):
+            vt = init + pd.Timedelta(hours=h)
+            j = pos.get(vt)
+            if j is None:
+                continue
+            if kind == "curve":
+                jp = pos.get(vt - pd.Timedelta(hours=3))
+                if jp is None:
+                    continue
+                W, curves = extra
+                ws = 0.5 * (a[jp] + a[j]) @ W.T
+                mw[k] = sum(np.interp(ws[i], xs, ys, left=0.0, right=ys[-1]) for i, (xs, ys) in enumerate(curves))
+            else:
+                mw[k] = a[j] @ extra
+        out[name] = mw
+    return init, out
+
+
+def main():
+    k = paths.locations()
+    z = zarr.open(str(k["cerra_power"]), mode="r")
+    names = list(z.attrs["variables"])
+    dates = pd.DatetimeIndex(z["dates"][:])
+    lat, lon = np.asarray(z["latitudes"][:], float), to_180(z["longitudes"][:])
+
+    farms = pd.read_csv(ROOT / "data" / "power" / "farms.csv")
+    farms = farms[farms.region == REGION].reset_index(drop=True)
+    tt = pd.read_csv(ROOT / "data" / "power" / "turbines.csv")
+    tt = tt[tt.farm.isin(farms.farm)]
+    coslat = np.cos(np.radians(lat.mean()))
+    _, tc = cKDTree(np.c_[lon * coslat, lat]).query(
+        np.c_[to_180(tt.longitude) * coslat, tt.latitude.to_numpy()], k=1)
+    cells = np.unique(tc)
+    G = np.zeros((len(farms), cells.size))
+    for (f, c), mw in tt.assign(cell=tc).groupby(["farm", "cell"]).capacity_mw.sum().items():
+        G[farms.farm.tolist().index(f), np.searchsorted(cells, c)] = mw
+    cap_cell, W = G.sum(0), G / G.sum(1, keepdims=True)
+    cap = float(farms.capacity_mw.sum())
+    print(f"{REGION}: {len(farms)} farms, {cap:.1f} MW on {cells.size} cells\n")
+
+    obs = pd.read_csv(ROOT / "data" / "power" / "power_obs.csv", index_col=0, parse_dates=True)
+    obs.index = obs.index.tz_convert(None)
+    total = obs[farms.farm].sum(axis=1, min_count=len(farms))
+    curves = fit_curves(z, names, dates, cells, W, obs, farms) if CURVE else None
+
+    methods, shift = {}, {}
+    for name, run in DIRECT.items():
+        d, files = test_files(run)
+        methods[name] = ("direct", d, files, cap_cell)
+        shift[name] = 0
+    for name, run in CURVE.items():
+        d, files = test_files(run)
+        methods[name] = ("curve", d, files, (W, curves))
+        shift[name] = 0
+    for name, (src, h) in TRANSFORMER.items():
+        d, files = test_files(src)
+        methods[name] = ("transformer", d, files, cap_cell)
+        shift[name] = h
+    inits = sorted(set.intersection(*(set(m[2]) for m in methods.values())))
+    print()
+    for name, (kind, d, files, _) in methods.items():
+        print(f"{name:42s} {len(files):5d} forecasts  {d}" + (f"  (scored vs obs +{shift[name]} h)" if shift[name] else ""))
+    print(f"{len(inits)} inits common to all methods\n")
+
+    idx = {name: grid_map(next(iter(m[2].values())), lat[cells], lon[cells]) for name, m in methods.items()}
+    jobs = [(t, {n: (m[0], m[2][t], idx[n], m[3]) for n, m in methods.items()}) for t in inits]
+    with Pool(N_WORKERS) as pool:
+        res = dict(pool.map(one_init, jobs, chunksize=8))
+
+    N, L = len(inits), len(LEADS)
+    pred = {n: np.stack([res[t][n] for t in inits]) for n in methods}
+    vt = np.array(inits, dtype="datetime64[ns]")[:, None] + (np.asarray(LEADS, "int64") * 3_600_000_000_000).astype("timedelta64[ns]")
+    o = {n: total.reindex(pd.DatetimeIndex((vt + np.timedelta64(shift[n], "h")).ravel())).to_numpy().reshape(N, L)
+         for n in methods}
+    ok = np.logical_and.reduce([np.isfinite(pred[n]) & np.isfinite(o[n]) for n in methods])
+    print(f"paired cases: {ok.sum()} of {N * L} (init, lead)")
+
+    err = {n: np.where(ok, pred[n] - o[n], np.nan) for n in methods}
+    w = max(len(n) for n in methods)
+    for title, sel in (("+3..+33 h", np.array(LEADS) <= 33), ("+3..+36 h", np.array(LEADS) <= 36)):
+        print(f"\n{REGION} total, {title}")
+        print(f"  {'method':{w}s}  {'MAE %':>6s}  {'RMSE MW':>8s}  {'bias MW':>8s}  {'sd ratio':>8s}  {'r':>5s}")
+        for n in methods:
+            e = err[n][:, sel][ok[:, sel]]
+            p, y = pred[n][:, sel][ok[:, sel]], o[n][:, sel][ok[:, sel]]
+            print(f"  {n:{w}s}  {np.abs(e).mean() / cap * 100:6.2f}  {np.sqrt((e ** 2).mean()):8.1f}  "
+                  f"{e.mean():+8.1f}  {p.std() / y.std():8.2f}  {np.corrcoef(p, y)[0, 1]:5.3f}")
+
+    print(f"\nMAE per lead, % of {cap:.0f} MW")
+    print(f"  {'method':{w}s}  " + "  ".join(f"{h:>5d}h" for h in LEADS))
+    mae = {n: np.array([np.nanmean(np.abs(err[n][:, k])) / cap * 100 for k in range(L)]) for n in methods}
+    for n in methods:
+        print(f"  {n:{w}s}  " + "  ".join(f"{v:6.2f}" for v in mae[n]))
+
+    fig, ax = plt.subplots(figsize=(7, 4.2), layout="constrained")
+    for n in methods:
+        ax.plot(LEADS, mae[n], "o-", ms=3, label=n)
+    ax.set(xlabel="lead time (h)", ylabel=f"MAE [% of {cap:.0f} MW]", xticks=LEADS,
+           title=f"{REGION} total power, test year, {ok.any(1).sum()} inits")
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=8)
+    out = HERE / f"power_{REGION}.png"
+    fig.savefig(out, dpi=150)
+    print(f"\nsaved {out.relative_to(ROOT)}")
+
+
+if __name__ == "__main__":
+    main()
