@@ -11,6 +11,9 @@ VARIANTS is a small ablation around the base: half and double the channels, twic
 and the base on another seed -- the last says how far a score moves with nothing changed, the
 yardstick for the other three.
 
+The window holds leads 0 .. +36 h; the target at lead 0 is masked, since the end-labelled power
+at the init needs wind from before it. Only +3 .. +36 h are trained and predicted.
+
 Port of WindPowerTransformer's CERRA_mae_norated run: Loader.loader_prepare with norated.py's
 static features, Train_mae.py's loop. A sample is one (init, cell) window of 12 leads; one model
 is shared by all cells, which differ only through the two static features. ws100/ws10 and the
@@ -126,6 +129,7 @@ def main():
     ds = xr.open_dataset(DATA)
     wind = np.stack([ds[v].values for v in WIND], -1)
     y = ds["cf_obs"].values.astype(np.float32)
+    y[:, ds["lead_time"].values == 0, :] = np.nan
     static = np.stack([ds[v].values for v in STATIC], 1)
     split = ds["split"].values.astype(str)
     tr = split == "train"

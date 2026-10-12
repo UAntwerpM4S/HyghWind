@@ -4,9 +4,12 @@
     python powertransformer/build_cerra_cells.py
 
 Writes powertransformer/cerra_cells_BE.nc. CERRA wind is laid out as if it were a forecast -- one
-window of leads +3 .. +36 h per 3-hourly init -- so the model trains on exactly the shape it is
+window of leads 0 .. +36 h per 3-hourly init -- so the model trains on exactly the shape it is
 later applied to. The target is the dataset's own capacityfactor, i.e. build_power.py's
 end-labelled cell capacity factor; NaN where any farm in the cell is missing.
+
+Lead 0 (the init) is in the window because the end-labelled target at +3 h is the mean over
+[init, init+3h): without the wind at the init the first position cannot see half its window.
 
     train  valid times 2020-01-01 .. 2024-01-31   (the LAM's fine-tune years)
     val    valid times 2024-02-01 .. 2024-07-31   (the LAM's validation window)
@@ -26,7 +29,7 @@ import zarr
 from scipy.spatial import cKDTree
 
 WIND = ["ws100", "ws10", "wdir100_cos", "wdir100_sin", "wdir10_cos", "wdir10_sin"]
-LEADS = np.arange(3, 37, 3)
+LEADS = np.arange(0, 37, 3)
 SPLITS = {"train": ("2020-01-01 00:00", "2024-01-31 21:00"),
           "val": ("2024-02-01 00:00", "2024-07-31 21:00")}       # valid-time windows
 REGION = "BE"

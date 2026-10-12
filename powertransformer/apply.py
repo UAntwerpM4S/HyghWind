@@ -6,8 +6,9 @@
     python powertransformer/apply.py /path/to/old/forecasts
 
 A run name reads inference/<run>/test/<epoch>/; a folder path reads its forecast_*.nc. The 6 wind
-variables are taken at the transformer's cells, the model predicts each cell's capacity
-factor over leads +3 .. +36 h, and the BE total is sum_cell cf x cell capacity.
+variables are taken at the transformer's cells over leads 0 .. +36 h (the init included, as in
+training), the model predicts each cell's capacity factor, the lead-0 output is dropped, and the
+BE total over +3 .. +36 h is sum_cell cf x cell capacity.
 
 Writes powertransformer/output/<label>-<variant>.nc (cf per init/lead/cell, BE total, observed total) and
 prints BE MAE as % of capacity -- over leads +3..+33 h, the old reporting range, and +3..+36 h --
@@ -98,7 +99,9 @@ def main():
     flat_x = torch.from_numpy(X.transpose(0, 2, 1, 3).reshape(N * C, L, Fi).copy())
     with torch.no_grad():
         pred = torch.cat([model(flat_x[s:s + 8192]) for s in range(0, len(flat_x), 8192)]).numpy()
-    cf = np.clip(pred.reshape(N, C, L).transpose(0, 2, 1), 0, 1)
+    keep = leads > 0
+    cf = np.clip(pred.reshape(N, C, L).transpose(0, 2, 1), 0, 1)[:, keep]
+    leads, L = leads[keep], int(keep.sum())
     total = cf @ ck["cap_cell"]
 
     farms = pd.read_csv(ROOT / "data" / "power" / "farms.csv")
