@@ -85,8 +85,7 @@ def main():
     dist, t2f = cKDTree(np.c_[flon, flat]).query(np.c_[lon, lat], k=1)
     assert flat.size == lat.size and dist.max() < 1e-4, "forecast grid != CERRA grid"
 
-    farms = pd.read_csv(ROOT / "data" / "power" / "farms.csv")
-    tt = pd.read_csv(ROOT / "data" / "power" / "turbines.csv").merge(farms[["farm", "region"]], on="farm")
+    tt = pd.read_csv(ROOT / "data" / "power" / "turbines.csv")
     coslat = np.cos(np.radians(lat.mean()))
     _, tc = cKDTree(np.c_[lon * coslat, lat]).query(
         np.c_[to_180(tt.longitude) * coslat, tt.latitude.to_numpy()], k=1)
