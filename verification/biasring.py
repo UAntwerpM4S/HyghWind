@@ -13,7 +13,15 @@ rings. For each group, variable and lead: bias (forecast - CERRA), RMSE and cent
 sqrt(RMSE^2 - bias^2), for both runs on the inits they share, and the run's bias minus the
 reference's. A step at the farm cells with flat rings means the change is local to where power
 is trained; a smooth decay with distance means it leaks through the processor; flat everywhere
-means it is not about the farms. Prints every number; saves verification/biasring_<run>_<ref>.png.
+means it is not about the farms.
+
+Second, at the BE farm cells only, the change in the 1000 hPa wind is split per wind-direction
+sector (8 x 45 deg, by the CERRA direction the wind blows FROM) into an along-flow part (negative
+= slower) and a cross-flow part (positive = turned counter-clockwise, negative = clockwise),
+relative to the sector's mean CERRA flow. A wake slows the flow along its own direction in every
+sector: along-flow negative, cross-flow ~0. A decoder artefact need not respect the flow.
+
+Prints every number; saves verification/biasring_<run>_<ref>.png and ..._sectors.png.
 """
 
 import sys
@@ -36,6 +44,7 @@ RINGS = [25.0, 75.0, 200.0]          # km from the nearest BE farm cell
 LEADS = list(range(3, 37, 3))
 SHOW_LEADS = [3, 12, 24, 36]
 N_WORKERS = 8
+SECTORS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -50,6 +59,9 @@ def score_block(args):
     vidx = [truth.name_to_index[v] for v in VARS]
     V, L, G = len(VARS), len(LEADS), onehot.shape[1]
     sse, se, n = (np.zeros((V, L, G)) for _ in range(3))
+    sec = np.zeros((len(SECTORS), 6))         # truth u, truth v, err u, err v, err ws100, count
+    be = np.nonzero(onehot[:, 0])[0]
+    iu, iv, iw = VARS.index("u_1000"), VARS.index("v_1000"), VARS.index("ws100")
     cache = {}
     for init, path in files:
         cache = {t: a for t, a in cache.items() if t > init}
@@ -68,7 +80,14 @@ def score_block(args):
             sse[:, k] += (dz * dz) @ onehot
             se[:, k] += dz @ onehot
             n[:, k] += ok.astype(np.float64) @ onehot
-    return sse, se, n
+            tu, tv = cache[vt][iu, be], cache[vt][iv, be]
+            frm = (np.degrees(np.arctan2(-tu, -tv)) + 360.0) % 360.0
+            s = ((frm + 22.5) // 45).astype(int) % len(SECTORS)
+            good = ok[iu, be] & ok[iv, be] & ok[iw, be]
+            for col, val in enumerate((tu, tv, d[iu, be], d[iv, be], d[iw, be])):
+                np.add.at(sec[:, col], s[good], val[good])
+            np.add.at(sec[:, 5], s[good], 1.0)
+    return sse, se, n, sec
 
 
 def main():
@@ -116,9 +135,10 @@ def main():
         blocks = [b for b in np.array_split(np.arange(len(items)), N_WORKERS * 4) if b.size]
         with Pool(N_WORKERS) as pool:
             parts = pool.map(score_block, [([items[i] for i in b], k["cerra_power"], t2f, onehot) for b in blocks])
-        sse, se, n = (sum(p[i] for p in parts) for i in range(3))
+        sse, se, n, sec = (sum(p[i] for p in parts) for i in range(4))
         rmse, bias = np.sqrt(sse / n), se / n
-        stats[label] = {"bias": bias, "rmse": rmse, "crmse": np.sqrt(np.maximum(rmse ** 2 - bias ** 2, 0))}
+        stats[label] = {"bias": bias, "rmse": rmse, "crmse": np.sqrt(np.maximum(rmse ** 2 - bias ** 2, 0)),
+                        "sec": sec}
 
     ki = [LEADS.index(h) for h in SHOW_LEADS]
     for v, name in enumerate(VARS):
@@ -133,6 +153,42 @@ def main():
             dl = stats[rl]["bias"][v, :, g] - stats[ql]["bias"][v, :, g]
             print(f"{'':15s} {'difference':22s}" + "".join(f"{dl[kk]:10.4f}" for kk in ki))
         print()
+
+    sr, sq = stats[rl]["sec"], stats[ql]["sec"]
+    cnt = sq[:, 5]
+    mu, mv = sq[:, 0] / cnt, sq[:, 1] / cnt
+    speed = np.hypot(mu, mv)
+    ux, uy = mu / speed, mv / speed
+    du = sr[:, 2] / cnt - sq[:, 2] / cnt
+    dv = sr[:, 3] / cnt - sq[:, 3] / cnt
+    dws = sr[:, 4] / cnt - sq[:, 4] / cnt
+    along, cross = du * ux + dv * uy, -du * uy + dv * ux
+    print("=" * 96)
+    print(f"BE farm cells, by CERRA wind direction (from) at 1000 hPa, all leads pooled: {rl} minus {ql}")
+    print(f"{'sector':>6s} {'cases':>8s} {'share':>6s} {'mean flow':>10s} {'d u':>8s} {'d v':>8s} "
+          f"{'along':>8s} {'cross':>8s} {'d ws100':>8s}")
+    for i, nm in enumerate(SECTORS):
+        print(f"{nm:>6s} {int(cnt[i]):8d} {cnt[i] / cnt.sum():6.1%} {speed[i]:8.2f}ms {du[i]:8.3f} {dv[i]:8.3f} "
+              f"{along[i]:8.3f} {cross[i]:8.3f} {dws[i]:8.3f}")
+    w = cnt / cnt.sum()
+    print(f"{'all':>6s} {int(cnt.sum()):8d} {'':6s} {'':10s} {(du * w).sum():8.3f} {(dv * w).sum():8.3f} "
+          f"{(along * w).sum():8.3f} {(cross * w).sum():8.3f} {(dws * w).sum():8.3f}")
+    print("  along < 0: slower along the flow; cross > 0: turned counter-clockwise (backed), < 0: clockwise (veered)\n")
+
+    fig2, ax2 = plt.subplots(figsize=(8, 4.2), layout="constrained")
+    x = np.arange(len(SECTORS))
+    ax2.bar(x - 0.27, along, 0.27, label="along-flow (1000 hPa)")
+    ax2.bar(x, cross, 0.27, label="cross-flow (1000 hPa)")
+    ax2.bar(x + 0.27, dws, 0.27, label="ws100 bias")
+    ax2.axhline(0, color="0.5", lw=1)
+    ax2.set_xticks(x, [f"{s}\n{c / cnt.sum():.0%}" for s, c in zip(SECTORS, cnt)])
+    ax2.set(xlabel="wind from (share of cases)", ylabel=f"{rl} - {ql} [m/s]",
+            title="BE farm cells: wind change by direction -- a wake is along-flow < 0, cross ~ 0")
+    ax2.grid(alpha=0.3, axis="y")
+    ax2.legend(fontsize=8)
+    out2 = HERE / f"biasring_{rl}_{ql}_sectors.png".replace("/", "-")
+    fig2.savefig(out2, dpi=150)
+    print(f"saved {out2.relative_to(ROOT)}")
 
     fig, axs = plt.subplots(2, 3, figsize=(15, 7.5), layout="constrained")
     for ax, (v, name) in zip(axs.ravel(), enumerate(VARS)):
