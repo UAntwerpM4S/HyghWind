@@ -257,13 +257,15 @@ def main():
         print(f"  {n:{w}s}  " + "  ".join(f"{v:6.2f}" for v in mae[n]))
 
     reds = plt.cm.Reds(np.linspace(0.45, 0.95, max(len(tables), 1)))
+
+    def style(n):
+        if n in tables:
+            return reds[list(tables).index(n)], "-"
+        return ("black" if "RegularWeather" in n else "tab:blue"), ("--" if n in CURVE else "-")
+
     fig, ax = plt.subplots(figsize=(7, 4.2), layout="constrained")
     for n in methods:
-        if n in tables:
-            color, ls = reds[list(tables).index(n)], "-"
-        else:
-            color = "black" if "RegularWeather" in n else "tab:blue"
-            ls = "--" if n in CURVE else "-"
+        color, ls = style(n)
         ax.plot(LEADS, mae[n], marker="o", ms=3, ls=ls, color=color, label=n)
     ax.set(xlabel="lead time (h)", ylabel=f"MAE [% of {cap:.0f} MW]", xticks=LEADS,
            title=f"{REGION} total power, test year, {ok.any(1).sum()} inits")
@@ -272,6 +274,23 @@ def main():
     out = HERE / f"power_{REGION}.png"
     fig.savefig(out, dpi=150)
     print(f"\nsaved {out.relative_to(ROOT)}")
+
+    fig, axs = plt.subplots(2, 2, figsize=(11, 7.5), sharex=True, layout="constrained")
+    for g, ax in enumerate(axs.ravel()):
+        m = (reg == g) & ok
+        for n in methods:
+            color, ls = style(n)
+            ax.plot(LEADS, [np.abs(err[n][m[:, k], k]).mean() / cap * 100 for k in range(L)],
+                    marker="o", ms=3, ls=ls, color=color, label=n)
+        ax.set(title=f"{labels[g]} m/s  ({share[g]:.0%} of cases)", ylabel=f"MAE [% of {cap:.0f} MW]", xticks=LEADS)
+        ax.grid(alpha=0.3)
+    for ax in axs[1]:
+        ax.set_xlabel("lead time (h)")
+    axs[0, 0].legend(fontsize=7)
+    fig.suptitle(f"{REGION} total power by CERRA truth wind regime, test year")
+    out = HERE / f"power_{REGION}_regimes.png"
+    fig.savefig(out, dpi=150)
+    print(f"saved {out.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":
