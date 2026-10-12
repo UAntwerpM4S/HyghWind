@@ -16,7 +16,11 @@ observed farm power over CURVE_FIT, median of each 0.5 m/s bin with >= MIN_BIN c
 interpolated between bin centres, 0 below the first bin, flat above the last.
 
 A case counts only when every Belgian farm reports at every observation a method needs, and only
-inits every method has are used -- one sample for all. Prints MAE (% of capacity), RMSE and bias
+inits every method has are used -- one sample for all.
+
+Regimes split the cases on the CERRA truth wind: ws100 at the farm cells, capacity-weighted, as
+the window mean over [t-3h, t] (the observation's own window). Never on observed power -- binning on
+the outcome selects on it. Prints MAE (% of capacity), RMSE and bias
 (MW) per lead and pooled; saves verification/power_BE.png.
 """
 
@@ -40,6 +44,7 @@ CURVE = {"measured curve (RegularWeather wind)": "RegularWeather",
          "measured curve (Wx25CF300 wind)": "Wx25CF300"}
 PT_RUN = "RegularWeather-e019"           # forecasts the power transformer was applied to
 CURVE_FIT = ("2020-01-01 00:00", "2024-01-31 21:00")
+REGIMES = [0.0, 4.5, 8.0, 12.0, np.inf]          # m/s, truth fleet ws100
 BIN_WIDTH = 0.5
 MIN_BIN = 30
 LEADS = list(range(3, 37, 3))
@@ -84,8 +89,7 @@ def grid_map(path, lat, lon):
     return idx
 
 
-def fit_curves(z, names, dates, cells, W, obs, farms):
-    a, b = (dates.get_loc(pd.Timestamp(t)) for t in CURVE_FIT)
+def read_ws100(z, names, cells, a, b):
     k = names.index("ws100")
 
     def read(s):
@@ -95,7 +99,12 @@ def fit_curves(z, names, dates, cells, W, obs, farms):
     with ThreadPoolExecutor(8) as pool:
         for s, block in pool.map(read, range(a, b + 1, 512)):
             ws[s - a:s - a + block.shape[0]] = block
-    farm_ws = ws @ W.T
+    return ws
+
+
+def fit_curves(z, names, dates, cells, W, obs, farms):
+    a, b = (dates.get_loc(pd.Timestamp(t)) for t in CURVE_FIT)
+    farm_ws = read_ws100(z, names, cells, a, b) @ W.T
     win = np.full_like(farm_ws, np.nan)
     win[1:] = 0.5 * (farm_ws[:-1] + farm_ws[1:])
     times = dates[a:b + 1]
@@ -221,6 +230,25 @@ def main():
             p, y = pred[n][:, sel][ok[:, sel]], o[n][:, sel][ok[:, sel]]
             print(f"  {n:{w}s}  {np.abs(e).mean() / cap * 100:6.2f}  {np.sqrt((e ** 2).mean()):8.1f}  "
                   f"{e.mean():+8.1f}  {p.std() / y.std():8.2f}  {np.corrcoef(p, y)[0, 1]:5.3f}")
+
+    first = dates.get_loc(pd.Timestamp(inits[0]))
+    last = min(dates.searchsorted(pd.Timestamp(inits[-1]) + pd.Timedelta(hours=LEADS[-1])), len(dates) - 1)
+    fleet = read_ws100(z, names, cells, first - 1, last) @ (cap_cell / cap_cell.sum())
+    fleet = pd.Series(0.5 * (fleet[:-1] + fleet[1:]), index=dates[first:last + 1])
+    reg = np.digitize(fleet.reindex(pd.DatetimeIndex(vt.ravel())).to_numpy().reshape(N, L), REGIMES) - 1
+    sel = np.array(LEADS) <= 33
+    labels = [f"{lo:g}-{hi:g}" if np.isfinite(hi) else f"{lo:g}+" for lo, hi in zip(REGIMES[:-1], REGIMES[1:])]
+    share = [((reg == g) & ok)[:, sel].sum() / ok[:, sel].sum() for g in range(len(labels))]
+    print(f"\nBy regime, CERRA truth fleet ws100 (m/s), +3..+33 h: MAE % / bias MW")
+    print(f"  {'method':{w}s}  " + "  ".join(f"{lab + ' m/s':>15s}" for lab in labels))
+    print(f"  {'share of cases':{w}s}  " + "  ".join(f"{s:15.1%}" for s in share))
+    for n in methods:
+        cells_txt = []
+        for g in range(len(labels)):
+            m = ((reg == g) & ok)[:, sel]
+            e = err[n][:, sel][m]
+            cells_txt.append(f"{np.abs(e).mean() / cap * 100:6.2f} / {e.mean():+6.0f}")
+        print(f"  {n:{w}s}  " + "  ".join(f"{c:>15s}" for c in cells_txt))
 
     print(f"\nMAE per lead, % of {cap:.0f} MW")
     print(f"  {'method':{w}s}  " + "  ".join(f"{h:>5d}h" for h in LEADS))
