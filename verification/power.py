@@ -6,15 +6,10 @@
 Methods (edit the settings below):
   direct       a run's own capacityfactor head, P = sum_cell cf x cell capacity
   curve        the farms' MEASURED power curves (IEC method of bins) on a run's forecast ws100
-  transformer  capacityfactor written into copies of forecast files by WindPowerTransformer's
-               write_inference_norated.py (the old CERRA transformer)
-  powertransformer  the BE total from powertransformer/apply.py's output file
+  powertransformer  the BE total from powertransformer/apply.py's output, one per variant
 
-Observations are end-labelled: obs at t = mean over [t-3h, t). Every method is held to that:
-  - the curve is read at the window-mean farm wind 1/2[ws(t-3h) + ws(t)], the convention it
-    was measured in;
-  - a method trained on the OLD start-labelled observations (obs at t = mean over [t, t+3h))
-    predicts at t what is now labelled t+3h, so it is scored against obs at t + shift_h.
+Observations are end-labelled: obs at t = mean over [t-3h, t). The curve is read at the
+window-mean farm wind 1/2[ws(t-3h) + ws(t)], the convention it was measured in.
 
 Measured curve: per farm, CERRA ws100 at the farm's cells (capacity-weighted, window-mean) against
 observed farm power over CURVE_FIT, median of each 0.5 m/s bin with >= MIN_BIN cases,
@@ -42,10 +37,6 @@ from scipy.spatial import cKDTree
 
 DIRECT = {"Wx25CF300 head": "Wx25CF300"}
 CURVE = {"measured curve (RegularWeather wind)": "RegularWeather"}
-TRANSFORMER = {
-    "old CERRA transformer (RW20K wind)": (
-        "/mnt/weatherloss/WindPower/inference/WPDistr/CERRATransformerMAENoRated_RW20K_2020", 3),
-}
 PT_RUN = "RegularWeather-e019"           # forecasts the power transformer was applied to
 CURVE_FIT = ("2020-01-01 00:00", "2024-01-31 21:00")
 BIN_WIDTH = 0.5
@@ -180,19 +171,13 @@ def main():
     total = obs[farms.farm].sum(axis=1, min_count=len(farms))
     curves = fit_curves(z, names, dates, cells, W, obs, farms) if CURVE else None
 
-    methods, shift = {}, {}
+    methods = {}
     for name, run in DIRECT.items():
         d, files = test_files(run)
         methods[name] = ("direct", d, files, cap_cell)
-        shift[name] = 0
     for name, run in CURVE.items():
         d, files = test_files(run)
         methods[name] = ("curve", d, files, (W, curves))
-        shift[name] = 0
-    for name, (src, h) in TRANSFORMER.items():
-        d, files = test_files(src)
-        methods[name] = ("transformer", d, files, cap_cell)
-        shift[name] = h
     tables = {}
     for name, rel in POWERTRANSFORMER.items():
         path = ROOT / rel
@@ -202,11 +187,10 @@ def main():
         with xr.open_dataset(path) as f:
             assert list(f.lead_time.values) == LEADS, f"{rel}: leads {list(f.lead_time.values)}"
             tables[name] = pd.DataFrame(f.power_pred.values, index=pd.DatetimeIndex(f.init.values))
-        shift[name] = 0
     inits = sorted(set.intersection(*(set(m[2]) for m in methods.values()), *(set(t.index) for t in tables.values())))
     print()
     for name, (kind, d, files, _) in methods.items():
-        print(f"{name:42s} {len(files):5d} forecasts  {d}" + (f"  (scored vs obs +{shift[name]} h)" if shift[name] else ""))
+        print(f"{name:42s} {len(files):5d} forecasts  {d}")
     for name, tab in tables.items():
         print(f"{name:42s} {len(tab):5d} forecasts  {ROOT / POWERTRANSFORMER[name]}")
     print(f"{len(inits)} inits common to all methods\n")
@@ -221,9 +205,9 @@ def main():
     pred.update({n: tab.loc[inits].to_numpy(float) for n, tab in tables.items()})
     methods = {**methods, **{n: None for n in tables}}
     vt = np.array(inits, dtype="datetime64[ns]")[:, None] + (np.asarray(LEADS, "int64") * 3_600_000_000_000).astype("timedelta64[ns]")
-    o = {n: total.reindex(pd.DatetimeIndex((vt + np.timedelta64(shift[n], "h")).ravel())).to_numpy().reshape(N, L)
-         for n in methods}
-    ok = np.logical_and.reduce([np.isfinite(pred[n]) & np.isfinite(o[n]) for n in methods])
+    obs_vt = total.reindex(pd.DatetimeIndex(vt.ravel())).to_numpy().reshape(N, L)
+    o = {n: obs_vt for n in methods}
+    ok = np.logical_and.reduce([np.isfinite(pred[n]) & np.isfinite(obs_vt) for n in methods])
     print(f"paired cases: {ok.sum()} of {N * L} (init, lead)")
 
     err = {n: np.where(ok, pred[n] - o[n], np.nan) for n in methods}

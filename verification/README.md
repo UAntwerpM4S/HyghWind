@@ -51,8 +51,7 @@ every Belgian farm reports), MAE (% of 2261 MW), RMSE, bias, σ-ratio and correl
 - **direct**: a run's own capacityfactor head (Wx25CF300);
 - **measured curve**: each farm's IEC method-of-bins curve, fitted on CERRA wind vs observed power
   over 2020-01 … 2024-01, applied to a run's forecast ws100 (RegularWeather);
-- **transformer**: the old CERRA transformer's output folder. It was trained on start-labelled
-  observations, so it is scored against the observation 3 h later.
+- **power transformer**: every variant in `powertransformer/train.py` whose output exists.
 
 Everything is end-labelled: the curve is read at the window-mean wind ½[ws(t−3 h) + ws(t)].
 
