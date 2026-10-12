@@ -228,9 +228,15 @@ def main():
     for n in methods:
         print(f"  {n:{w}s}  " + "  ".join(f"{v:6.2f}" for v in mae[n]))
 
+    reds = plt.cm.Reds(np.linspace(0.45, 0.95, max(len(tables), 1)))
     fig, ax = plt.subplots(figsize=(7, 4.2), layout="constrained")
     for n in methods:
-        ax.plot(LEADS, mae[n], "o-", ms=3, label=n)
+        if n in tables:
+            color, ls = reds[list(tables).index(n)], "-"
+        else:
+            color = "black" if "RegularWeather" in n else "tab:blue"
+            ls = "--" if n in CURVE else "-"
+        ax.plot(LEADS, mae[n], marker="o", ms=3, ls=ls, color=color, label=n)
     ax.set(xlabel="lead time (h)", ylabel=f"MAE [% of {cap:.0f} MW]", xticks=LEADS,
            title=f"{REGION} total power, test year, {ok.any(1).sum()} inits")
     ax.grid(alpha=0.3)
