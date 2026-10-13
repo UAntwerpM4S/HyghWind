@@ -146,7 +146,7 @@ FARMS: dict[str, dict] = {
     "GreaterGabbard":    dict(region="UK", obs=["GreaterGabbard"], coords="GreaterGabbard",
                               fleet={"SiemensSWT-3.6-107": 140}, capacity_mw=504.0),
     "Beatrice":          dict(region="UK", obs=["Beatrice"], coords="Beatrice",
-                              fleet={"Vestas-7-V164": 84}, capacity_mw=588.0,
+                              fleet={"SiemensSWT-7.0-154": 84}, capacity_mw=588.0,
                               notes="Recovered 2026-10: absent from the earlier OSM export, which "
                                     "was bbox-clipped at 56.5N."),
     "EOWDC":             dict(region="UK", obs=["Aberdeen"], coords="EOWDC",

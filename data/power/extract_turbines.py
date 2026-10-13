@@ -35,7 +35,7 @@ FARMS = {
     "Barrow":            dict(poly="Barrow Wind Farm", cap=90.0, n=30,
                               fleet={"Vestas-3-V90": 30}),
     "Beatrice":          dict(poly="Beatrice Wind Farm", cap=588.0, n=84,
-                              fleet={"Vestas-7-V164": 84}),
+                              fleet={"SiemensSWT-7.0-154": 84}),
     "BurboBank":         dict(poly="Burbo Bank Offshore Wind Farm", spacing="tight",
                               cap=90.0, n=25, fleet={"SiemensSWT-3.6-107": 25}),
     "BurboBankExtension": dict(poly="Burbo Bank Offshore Wind Farm", spacing="wide",
