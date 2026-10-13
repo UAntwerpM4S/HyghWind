@@ -27,6 +27,13 @@ hasattr/getattr (see _cf_branch), and keep this module importable as `cf_head`.
 
 Written against anemoi-models 0.11.2 / anemoi-training 0.8.1, whose post_process takes
 (x_dst, shapes_dst, model_comm_group, keep_x_dst_sharded).
+
+DetachedCFHeadGraphTransformerBackwardMapper is the stop-gradient variant: capacityfactor comes
+from a private LayerNorm + MLP reading x_dst.detach(), and REPLACES the shared extractor's
+capacityfactor channel instead of adding to it. The power loss then trains only det_norm/det_head;
+the encoder, processor, decoder and the shared extractor learn from the weather loss alone, so the
+model's weather is what a power-free fine-tune would give. Its parameters have their own names, so
+a warm start from a CFHead checkpoint loads everything else and leaves the new head at its init.
 """
 
 from __future__ import annotations
@@ -42,6 +49,7 @@ from anemoi.models.layers.mapper import GraphTransformerBackwardMapper
 CF_HIDDEN = 128          # width of the private head; ~66k params vs the 513 capacityfactor owns
 ZERO_INIT_OUTPUT = True  # start as an exact no-op so a warm start is unchanged at step 0
 EXPECT_N_OUT = 55        # decoder output channels for this dataset; asserted against config drift
+DETACHED_HIDDEN = 256    # the detached head does the whole conversion itself, so it is wider
 
 
 class CFHeadGraphTransformerBackwardMapper(GraphTransformerBackwardMapper):
@@ -91,6 +99,40 @@ class CFHeadGraphTransformerBackwardMapper(GraphTransformerBackwardMapper):
         """Mirror BackwardMapperPostProcessMixin.post_process, plus the private cf branch."""
         out = self.node_data_extractor(x_dst).clone()
         out[..., self.cf_index] += self._cf_branch(x_dst)
+        if not keep_x_dst_sharded:
+            out = gather_tensor(
+                out, 0, change_channels_in_shape(shapes_dst, self.out_channels_dst), model_comm_group
+            )
+        return out
+
+
+def detached_head(hidden_dim: int, cf_hidden: int) -> tuple[nn.Module, nn.Module]:
+    return nn.LayerNorm(hidden_dim), nn.Sequential(
+        nn.Linear(hidden_dim, cf_hidden), nn.GELU(), nn.Linear(cf_hidden, 1))
+
+
+class DetachedCFHeadGraphTransformerBackwardMapper(GraphTransformerBackwardMapper):
+    """capacityfactor from a private head on the detached latent; no power gradient reaches the model."""
+
+    def __init__(self, *args, cf_index: int, cf_hidden: int = DETACHED_HIDDEN, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        assert self.out_channels_dst == EXPECT_N_OUT, (
+            f"decoder writes {self.out_channels_dst} channels, expected {EXPECT_N_OUT}; "
+            f"cf_index={cf_index} is stale"
+        )
+        assert 0 <= cf_index < self.out_channels_dst, f"cf_index {cf_index} out of range"
+        self.cf_index = int(cf_index)
+        self.det_norm, self.det_head = detached_head(self.hidden_dim, cf_hidden)
+
+    def post_process(
+        self,
+        x_dst: torch.Tensor,
+        shapes_dst: list,
+        model_comm_group: ProcessGroup | None = None,
+        keep_x_dst_sharded: bool = False,
+    ) -> torch.Tensor:
+        out = self.node_data_extractor(x_dst).clone()
+        out[..., self.cf_index] = self.det_head(self.det_norm(x_dst.detach())).squeeze(-1)
         if not keep_x_dst_sharded:
             out = gather_tensor(
                 out, 0, change_channels_in_shape(shapes_dst, self.out_channels_dst), model_comm_group
