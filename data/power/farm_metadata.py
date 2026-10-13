@@ -152,7 +152,10 @@ FARMS: dict[str, dict] = {
     "EOWDC":             dict(region="UK", obs=["Aberdeen"], coords="EOWDC",
                               fleet={"Vestas-8.8-V164": 11}, capacity_mw=96.8,
                               notes="Aberdeen Bay. Mapped in OSM as the European Offshore Wind "
-                                    "Deployment Centre."),
+                                    "Deployment Centre. Official capacity is 93.2 MW (9 x V164-8.4 + "
+                                    "2 x V164-8.8); kept at Nost's 96.8 MW because the observed peak "
+                                    "reaches it (max CF 1.00 at 96.8, 1.04 at 93.2). The mixed fleet "
+                                    "would not change turbines.csv: the 11 cannot be told apart."),
     "HywindScotland":    dict(region="UK", obs=["HywindScotland"], coords="HywindScotland",
                               fleet={"SiemensSWT-6.0-154": 5}, capacity_mw=30.0,
                               notes="Floating."),
@@ -162,7 +165,10 @@ FARMS: dict[str, dict] = {
                                     "nearest-neighbour spacing: 553 m = 5.2 D at a 107 m rotor."),
     "BurboBankExtension": dict(region="UK", obs=["BurboBankExtension"], coords="BurboBankExtension",
                               fleet={"Vestas-8-V164": 32}, capacity_mw=254.0, cap_tol=0.01,
-                              notes="1016 m = 6.2 D at a 164 m rotor; hull 35.6 km2 vs Nost's 39.6."),
+                              notes="1016 m = 6.2 D at a 164 m rotor; hull 35.6 km2 vs Nost's 39.6. "
+                                    "Capacity 254 MW (Nost) is slightly low: Orsted gives 258 MW "
+                                    "(32 x 8.0 = 256) and the observed max CF is 1.01 at 254. Kept for "
+                                    "consistency with the trained models; use 258 on the next rebuild."),
     "GunfleetSands":     dict(region="UK", obs=["GunfleetSands"], coords="GunfleetSands",
                               fleet={"SiemensSWT-3.6-107": 48}, capacity_mw=173.0, cap_tol=0.005,
                               notes="2 x SWT-6.0-120 demo (Gunfleet Sands 3) excluded; separate 12 MW unit."),

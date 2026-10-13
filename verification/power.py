@@ -22,6 +22,10 @@ Regimes split the cases on the CERRA truth wind: ws100 at the farm cells, capaci
 the window mean over [t-3h, t] (the observation's own window). Never on observed power -- binning on
 the outcome selects on it. Prints MAE (% of capacity), RMSE and bias
 (MW) per lead and pooled; saves verification/power_BE.png.
+
+EXCLUDE drops farms from the total (e.g. ["Northwester2"], derated in the test year, see
+availability.py). Cell methods keep cf x the remaining farms' capacity in each cell, the same
+capacity-weighted split the target is built with.
 """
 
 import re
@@ -49,6 +53,7 @@ BIN_WIDTH = 0.5
 MIN_BIN = 30
 LEADS = list(range(3, 37, 3))
 REGION = "BE"
+EXCLUDE = []                                     # farm names as in farms.csv
 N_WORKERS = 8
 
 HERE = Path(__file__).resolve().parent
@@ -89,6 +94,22 @@ def grid_map(path, lat, lon):
     return idx
 
 
+def farm_cells(lat, lon, region):
+    """(farms, cells, G): the region's farms, their grid cells, and G[farm, cell] = MW."""
+    farms = pd.read_csv(ROOT / "data" / "power" / "farms.csv")
+    farms = farms[farms.region == region].reset_index(drop=True)
+    tt = pd.read_csv(ROOT / "data" / "power" / "turbines.csv")
+    tt = tt[tt.farm.isin(farms.farm)]
+    coslat = np.cos(np.radians(lat.mean()))
+    _, tc = cKDTree(np.c_[lon * coslat, lat]).query(
+        np.c_[to_180(tt.longitude) * coslat, tt.latitude.to_numpy()], k=1)
+    cells = np.unique(tc)
+    G = np.zeros((len(farms), cells.size))
+    for (f, c), mw in tt.assign(cell=tc).groupby(["farm", "cell"]).capacity_mw.sum().items():
+        G[farms.farm.tolist().index(f), np.searchsorted(cells, c)] = mw
+    return farms, cells, G
+
+
 def read_ws100(z, names, cells, a, b):
     k = names.index("ws100")
 
@@ -102,8 +123,8 @@ def read_ws100(z, names, cells, a, b):
     return ws
 
 
-def fit_curves(z, names, dates, cells, W, obs, farms):
-    a, b = (dates.get_loc(pd.Timestamp(t)) for t in CURVE_FIT)
+def fit_curves(z, names, dates, cells, W, obs, farms, window=CURVE_FIT):
+    a, b = (dates.get_loc(pd.Timestamp(t)) for t in window)
     farm_ws = read_ws100(z, names, cells, a, b) @ W.T
     win = np.full_like(farm_ws, np.nan)
     win[1:] = 0.5 * (farm_ws[:-1] + farm_ws[1:])
@@ -111,7 +132,7 @@ def fit_curves(z, names, dates, cells, W, obs, farms):
     edges = np.arange(0, 30 + BIN_WIDTH, BIN_WIDTH)
     mid = 0.5 * (edges[:-1] + edges[1:])
     curves = []
-    print(f"measured curves, {CURVE_FIT[0][:10]} .. {CURVE_FIT[1][:10]}, median of {BIN_WIDTH} m/s bins "
+    print(f"measured curves, {window[0][:10]} .. {window[1][:10]}, median of {BIN_WIDTH} m/s bins "
           f"with >= {MIN_BIN} cases")
     for i, f in enumerate(farms.farm):
         o = obs[f].reindex(times).to_numpy(float)
@@ -145,9 +166,10 @@ def one_init(job):
                 jp = pos.get(vt - pd.Timedelta(hours=3))
                 if jp is None:
                     continue
-                W, curves = extra
+                W, curves, keep = extra
                 ws = 0.5 * (a[jp] + a[j]) @ W.T
-                mw[k] = sum(np.interp(ws[i], xs, ys, left=0.0, right=ys[-1]) for i, (xs, ys) in enumerate(curves))
+                mw[k] = sum(np.interp(ws[i], xs, ys, left=0.0, right=ys[-1])
+                            for i, (xs, ys) in enumerate(curves) if keep[i])
             else:
                 mw[k] = a[j] @ extra
         out[name] = mw
@@ -161,24 +183,19 @@ def main():
     dates = pd.DatetimeIndex(z["dates"][:])
     lat, lon = np.asarray(z["latitudes"][:], float), to_180(z["longitudes"][:])
 
-    farms = pd.read_csv(ROOT / "data" / "power" / "farms.csv")
-    farms = farms[farms.region == REGION].reset_index(drop=True)
-    tt = pd.read_csv(ROOT / "data" / "power" / "turbines.csv")
-    tt = tt[tt.farm.isin(farms.farm)]
-    coslat = np.cos(np.radians(lat.mean()))
-    _, tc = cKDTree(np.c_[lon * coslat, lat]).query(
-        np.c_[to_180(tt.longitude) * coslat, tt.latitude.to_numpy()], k=1)
-    cells = np.unique(tc)
-    G = np.zeros((len(farms), cells.size))
-    for (f, c), mw in tt.assign(cell=tc).groupby(["farm", "cell"]).capacity_mw.sum().items():
-        G[farms.farm.tolist().index(f), np.searchsorted(cells, c)] = mw
-    cap_cell, W = G.sum(0), G / G.sum(1, keepdims=True)
-    cap = float(farms.capacity_mw.sum())
-    print(f"{REGION}: {len(farms)} farms, {cap:.1f} MW on {cells.size} cells\n")
+    farms, cells, G = farm_cells(lat, lon, REGION)
+    missing = set(EXCLUDE) - set(farms.farm)
+    if missing:
+        raise SystemExit(f"EXCLUDE: {sorted(missing)} not {REGION} farms")
+    keep = ~farms.farm.isin(EXCLUDE).to_numpy()
+    cap_cell, W = G[keep].sum(0), G / G.sum(1, keepdims=True)
+    cap = float(farms.capacity_mw[keep].sum())
+    print(f"{REGION}: {keep.sum()} farms, {cap:.1f} MW on {cells.size} cells"
+          + (f"  (excluded: {', '.join(EXCLUDE)})" if EXCLUDE else "") + "\n")
 
     obs = pd.read_csv(ROOT / "data" / "power" / "power_obs.csv", index_col=0, parse_dates=True)
     obs.index = obs.index.tz_convert(None)
-    total = obs[farms.farm].sum(axis=1, min_count=len(farms))
+    total = obs[farms.farm[keep]].sum(axis=1, min_count=int(keep.sum()))
     curves = fit_curves(z, names, dates, cells, W, obs, farms) if CURVE else None
 
     methods = {}
@@ -187,7 +204,7 @@ def main():
         methods[name] = ("direct", d, files, cap_cell)
     for name, run in CURVE.items():
         d, files = test_files(run)
-        methods[name] = ("curve", d, files, (W, curves))
+        methods[name] = ("curve", d, files, (W, curves, keep))
     tables = {}
     for name, rel in POWERTRANSFORMER.items():
         path = ROOT / rel
@@ -196,7 +213,9 @@ def main():
             continue
         with xr.open_dataset(path) as f:
             assert list(f.lead_time.values) == LEADS, f"{rel}: leads {list(f.lead_time.values)}"
-            tables[name] = pd.DataFrame(f.power_pred.values, index=pd.DatetimeIndex(f.init.values))
+            if not np.allclose(f.cap_cell.values, G.sum(0)):
+                raise SystemExit(f"{rel}: cells differ from {REGION}'s farm cells")
+            tables[name] = pd.DataFrame(f.cf_pred.values @ cap_cell, index=pd.DatetimeIndex(f.init.values))
     inits = sorted(set.intersection(*(set(m[2]) for m in methods.values()), *(set(t.index) for t in tables.values())))
     print()
     for name, (kind, d, files, _) in methods.items():

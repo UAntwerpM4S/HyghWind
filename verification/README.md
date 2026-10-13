@@ -55,6 +55,21 @@ every Belgian farm reports), MAE (% of 2261 MW), RMSE, bias, σ-ratio and correl
 
 Everything is end-labelled: the curve is read at the window-mean wind ½[ws(t−3 h) + ws(t)].
 
+`EXCLUDE = ["Northwester2"]` drops farms from the total; cell methods keep cf × the remaining
+farms' capacity per cell. Use it to check a ranking survives without a derated farm.
+
+## Farm availability: `availability.py`
+
+```bash
+python verification/availability.py
+```
+
+Per Belgian farm, output above rated wind (from its own measured curve, ≥ 11 m/s) as a fraction
+of its plateau, in the curve-fit window vs the test year, against CERRA truth wind. A drop means
+the farm underproduced in the test year for reasons no forecast sees (outage, derate,
+curtailment); in WindAI this found Northwester 2 at 0.81 of plateau in the test year vs 0.98
+before. Saves `availability_BE.png`, the monthly median per farm.
+
 ## Local or domain-wide: `biasring.py`
 
 ```bash
