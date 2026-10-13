@@ -5,7 +5,7 @@
     python3 inference/forecast.py <inference checkpoint> test
 
 Writes inference/<run>/<period>/<tag>/forecast_<init>.nc: <run> is the training run the
-checkpoint belongs to, <tag> its epoch (e017) or file name. Existing files are skipped, so a
+checkpoint belongs to (<run>_pretrain for a pretrain checkpoint), <tag> its epoch (e017) or file name. Existing files are skipped, so a
 re-run only fills in what is missing.
 
 The checkpoint is checked first. It must carry the supporting arrays anemoi-inference reads, and
@@ -57,7 +57,8 @@ def finetune_checkpoints(run):
 
 def output_dir(ckpt, period):
     try:
-        run = ckpt.resolve().relative_to(ROOT / "training").parts[0]
+        parts = ckpt.resolve().relative_to(ROOT / "training").parts
+        run = parts[0] if parts[1] == "finetune" else f"{parts[0]}_{parts[1]}"
     except ValueError:
         run = "external"
     m = re.search(r"epoch_(\d+)", ckpt.name)
