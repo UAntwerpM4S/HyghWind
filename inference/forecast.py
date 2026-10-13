@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Forecasts from one checkpoint over the validation or test inits.
 
-    python inference/forecast.py <inference checkpoint> validation
-    python inference/forecast.py <inference checkpoint> test
+    python3 inference/forecast.py <inference checkpoint> validation
+    python3 inference/forecast.py <inference checkpoint> test
 
 Writes inference/<run>/<period>/<tag>/forecast_<init>.nc: <run> is the training run the
 checkpoint belongs to, <tag> its epoch (e017) or file name. Existing files are skipped, so a

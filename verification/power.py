@@ -58,8 +58,8 @@ sys.path.insert(0, str(ROOT / "powertransformer"))
 import paths  # noqa: E402
 from train import VARIANTS  # noqa: E402
 
-POWERTRANSFORMER = {f"power transformer {v} (RW wind)": f"powertransformer/output/{PT_RUN}-{v}.nc"
-                    for v in VARIANTS}         # one entry per variant in train.py; missing files skipped
+POWERTRANSFORMER = {f"power transformer narrow (RW wind)": f"powertransformer/output/{PT_RUN}-narrow.nc"
+                   }         # one entry per variant in train.py; missing files skipped
 
 
 def to_180(lon):
