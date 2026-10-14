@@ -91,3 +91,22 @@ class PerStepMaskForecaster(GraphForecaster):
             x = self._advance_input(x, y_pred, batch, rollout_step)
 
             yield loss, metrics_next, y_pred
+
+
+class NewOutputPerStepMaskForecaster(PerStepMaskForecaster):
+    """PerStepMaskForecaster for a warm start from a checkpoint that lacks some of the data's variables.
+
+    anemoi (training 0.8.1, train.py:223 and the sanity callback) refuses any variable the
+    checkpoint does not have, even one appended at the end. Here the checkpoint's variables must
+    keep their exact indices and only new ones may appear; the stock check is then skipped.
+    """
+
+    @property
+    def _ckpt_model_name_to_index(self):
+        return None
+
+    @_ckpt_model_name_to_index.setter
+    def _ckpt_model_name_to_index(self, ckpt: dict[str, int]) -> None:
+        data = self.data_indices.name_to_index
+        moved = {k: (v, data.get(k)) for k, v in ckpt.items() if data.get(k) != v}
+        assert not moved, f"checkpoint variables missing or moved (ckpt, data): {moved}"

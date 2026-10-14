@@ -50,6 +50,7 @@ warmup 1000, cosine over the full 20 000 steps to 3e-7.
 | `masked_forecaster.py` | Wx25CF300, both stages | masks each rollout step's loss by its own target's missing values (stock anemoi uses input row 0 for every step) |
 | `cf_head.py` | Wx25CF300, both stages | private MLP head for `capacityfactor` on the decoder |
 | `cf_head.py` (detached class) | Wx25CF300Detached | the same head on the *detached* latent: power trains only the head, the model learns from weather alone (`tests/test_detached_head.py` checks it) |
+| `cf_head.py` (weather-extractor class) + `masked_forecaster.py` (NewOutput task) | Wx25CF300NoForcing | the CFHead arithmetic with the extractor split into weather rows + a `cf_linear` row, so the RegularWeather pretrain (no capacityfactor, no farm forcings) loads with `transfer_learning: true`; the task accepts appended variables only (`tests/test_weather_extractor_head.py`) |
 | `combined_loss.py` | Wx25CF300 finetune | lets the per-batch NaN mask update a combined loss |
 
 RegularWeather has no missing values and uses the stock `GraphForecaster`.

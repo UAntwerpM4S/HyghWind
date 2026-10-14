@@ -34,6 +34,12 @@ capacityfactor channel instead of adding to it. The power loss then trains only 
 the encoder, processor, decoder and the shared extractor learn from the weather loss alone, so the
 model's weather is what a power-free fine-tune would give. Its parameters have their own names, so
 a warm start from a CFHead checkpoint loads everything else and leaves the new head at its init.
+
+WeatherExtractorCFHeadGraphTransformerBackwardMapper is CFHead for a warm start from a checkpoint
+WITHOUT a capacityfactor output (the RegularWeather pretrain). Its node_data_extractor writes only
+the weather channels, so it has that checkpoint's exact shape and loads 1:1; capacityfactor is the
+linear row the stock extractor would hold (cf_linear, on the same LayerNorm) plus the private MLP,
+inserted at cf_index. Same arithmetic as CFHead; only the parameter layout differs.
 """
 
 from __future__ import annotations
@@ -133,6 +139,45 @@ class DetachedCFHeadGraphTransformerBackwardMapper(GraphTransformerBackwardMappe
     ) -> torch.Tensor:
         out = self.node_data_extractor(x_dst).clone()
         out[..., self.cf_index] = self.det_head(self.det_norm(x_dst.detach())).squeeze(-1)
+        if not keep_x_dst_sharded:
+            out = gather_tensor(
+                out, 0, change_channels_in_shape(shapes_dst, self.out_channels_dst), model_comm_group
+            )
+        return out
+
+
+class WeatherExtractorCFHeadGraphTransformerBackwardMapper(GraphTransformerBackwardMapper):
+    """CFHead whose shared extractor writes only the weather channels, so a weather-only checkpoint loads."""
+
+    def __init__(self, *args, cf_index: int, cf_hidden: int = CF_HIDDEN, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        assert self.out_channels_dst == EXPECT_N_OUT, (
+            f"decoder writes {self.out_channels_dst} channels, expected {EXPECT_N_OUT}; "
+            f"cf_index={cf_index} is stale"
+        )
+        assert 0 <= cf_index < self.out_channels_dst, f"cf_index {cf_index} out of range"
+        self.cf_index = int(cf_index)
+        self.node_data_extractor = nn.Sequential(
+            nn.LayerNorm(self.hidden_dim), nn.Linear(self.hidden_dim, self.out_channels_dst - 1))
+        self.cf_linear = nn.Linear(self.hidden_dim, 1)
+        self.cf_norm = nn.LayerNorm(self.hidden_dim)
+        self.cf_head = nn.Sequential(nn.Linear(self.hidden_dim, cf_hidden), nn.GELU(), nn.Linear(cf_hidden, 1))
+        if ZERO_INIT_OUTPUT:
+            nn.init.zeros_(self.cf_head[-1].weight)
+            nn.init.zeros_(self.cf_head[-1].bias)
+
+    def post_process(
+        self,
+        x_dst: torch.Tensor,
+        shapes_dst: list,
+        model_comm_group: ProcessGroup | None = None,
+        keep_x_dst_sharded: bool = False,
+    ) -> torch.Tensor:
+        h = self.node_data_extractor[0](x_dst)
+        weather = self.node_data_extractor[1](h)
+        cf = self.cf_linear(h) + self.cf_head(self.cf_norm(x_dst))
+        k = self.cf_index
+        out = torch.cat([weather[..., :k], cf, weather[..., k:]], dim=-1)
         if not keep_x_dst_sharded:
             out = gather_tensor(
                 out, 0, change_channels_in_shape(shapes_dst, self.out_channels_dst), model_comm_group
