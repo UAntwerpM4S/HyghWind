@@ -43,7 +43,7 @@ import xarray as xr
 import zarr
 from scipy.spatial import cKDTree
 
-DIRECT = {"Wx25CF300 head": "Wx25CF300"}
+DIRECT = {"Wx25CF300 head": "Wx25CF300", "Wx25CF300 detached head": "Wx25CF300Detached"}
 CURVE = {"measured curve (RegularWeather wind)": "RegularWeather",
          "measured curve (Wx25CF300 wind)": "Wx25CF300"}
 PT_RUN = "RegularWeather-e019"           # forecasts the power transformer was applied to
@@ -280,7 +280,8 @@ def main():
     def style(n):
         if n in tables:
             return reds[list(tables).index(n)], "-"
-        return ("black" if "RegularWeather" in n else "tab:blue"), ("--" if n in CURVE else "-")
+        color = "black" if "RegularWeather" in n else "tab:purple" if "detached" in n else "tab:blue"
+        return color, ("--" if n in CURVE else "-")
 
     fig, ax = plt.subplots(figsize=(7, 4.2), layout="constrained")
     for n in methods:
