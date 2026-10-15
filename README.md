@@ -43,7 +43,7 @@ identical in every other respect.
                                       │
                             graphs/graph.yaml ──► HyghWindgraph.pt
                                       │
-        training/train.py {Wx25CF300,RegularWeather} {pretrain,finetune}
+        training/train.py <run> {pretrain,finetune}
                                       │
         inference/forecast.py <checkpoint> {validation,test} ──► forecast_*.nc
                                       │

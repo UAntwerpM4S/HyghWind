@@ -42,14 +42,15 @@ python powertransformer/apply.py /path/to/old/forecasts
 
 `seed1` is the yardstick: a variant that differs from `base` by less than `seed1` does is noise.
 
-**Keeping only the winner.** `VARIANTS` in `train.py` is the only list; `power.py` reads it. To
+**Keeping only the winner.** `VARIANTS` in `train.py` is the only list; `power.py` scores the one named in its
+`POWERTRANSFORMER` setting (narrow). To
 keep one model: put the winner's settings in `BASE`, delete the other rows of `VARIANTS`, and
 clear the gitignored files (`rm powertransformer/checkpoints/* powertransformer/output/*`), then
 `train.py` + `apply.py` once more. Retraining takes minutes and leaves `base.pt` matching the code.
 
 ```bash
 for v in narrow16 narrow8 narrow_seed1; do python powertransformer/train.py $v && python powertransformer/apply.py RegularWeather $v; done
-python verification/power.py          # every variant that exists, on the same paired sample
+python verification/power.py          # the variant in POWERTRANSFORMER, with the other methods
 ```
 
 `apply.py` prints the BE total MAE (% of capacity) over leads +3 … +33 h (the range the old

@@ -1,9 +1,9 @@
-"""Can a weather-only checkpoint warm-start the power head, without changing the head's arithmetic?
+"""Can a weather-only checkpoint warm-start the capacityfactor head?
 
 For Wx25CF300NoForcing (RegularWeather pretrain -> capacityfactor head). Checked:
-  1. the new head computes exactly what CFHead computes when given the same weights, so the run
-     differs from Wx25CF300 only in its inputs, not in the head;
-  2. its shared extractor loads a weather-only extractor state dict strictly (no shape mismatch);
+  1. the weather channels equal a stock LayerNorm -> Linear extractor with the same weights, and
+     capacityfactor equals that extractor's linear row plus the private MLP, at cf_index;
+  2. the shared extractor loads a weather-only extractor state dict strictly (no shape mismatch);
   3. the forecaster accepts a checkpoint whose variables keep their indices plus new ones in the
      data, and refuses one where a variable moved.
 
@@ -16,48 +16,48 @@ from types import SimpleNamespace
 import torch
 from torch import nn
 
-from cf_head import (CF_HIDDEN, EXPECT_N_OUT, CFHeadGraphTransformerBackwardMapper,
-                     WeatherExtractorCFHeadGraphTransformerBackwardMapper)
+from cf_head import CF_HIDDEN, EXPECT_N_OUT, WeatherExtractorCFHeadGraphTransformerBackwardMapper
 from masked_forecaster import NewOutputPerStepMaskForecaster
 
 HIDDEN, CF = 512, 54
 
 
-def bare(cls, n_extract):
+def build():
+    cls = WeatherExtractorCFHeadGraphTransformerBackwardMapper
     m = cls.__new__(cls)
     nn.Module.__init__(m)
     m.out_channels_dst, m.hidden_dim, m.cf_index = EXPECT_N_OUT, HIDDEN, CF
-    m.node_data_extractor = nn.Sequential(nn.LayerNorm(HIDDEN), nn.Linear(HIDDEN, n_extract))
+    m.node_data_extractor = nn.Sequential(nn.LayerNorm(HIDDEN), nn.Linear(HIDDEN, EXPECT_N_OUT - 1))
+    m.cf_linear = nn.Linear(HIDDEN, 1)
     m.cf_norm = nn.LayerNorm(HIDDEN)
     m.cf_head = nn.Sequential(nn.Linear(HIDDEN, CF_HIDDEN), nn.GELU(), nn.Linear(CF_HIDDEN, 1))
+    for p in m.parameters():
+        nn.init.normal_(p, std=0.05)
     return m
 
 
 def main():
     torch.manual_seed(0)
-    old = bare(CFHeadGraphTransformerBackwardMapper, EXPECT_N_OUT)
-    new = bare(WeatherExtractorCFHeadGraphTransformerBackwardMapper, EXPECT_N_OUT - 1)
-    new.cf_linear = nn.Linear(HIDDEN, 1)
-    for p in old.parameters():
-        nn.init.normal_(p, std=0.05)
+    head = build()
+    x = torch.randn(40, HIDDEN)
+    out = head.post_process(x, shapes_dst=None, keep_x_dst_sharded=True)
+    assert out.shape == (40, EXPECT_N_OUT)
+
+    stock = nn.Sequential(nn.LayerNorm(HIDDEN), nn.Linear(HIDDEN, EXPECT_N_OUT))
     keep = [c for c in range(EXPECT_N_OUT) if c != CF]
     with torch.no_grad():
-        new.node_data_extractor[0].load_state_dict(old.node_data_extractor[0].state_dict())
-        new.node_data_extractor[1].weight.copy_(old.node_data_extractor[1].weight[keep])
-        new.node_data_extractor[1].bias.copy_(old.node_data_extractor[1].bias[keep])
-        new.cf_linear.weight.copy_(old.node_data_extractor[1].weight[CF:CF + 1])
-        new.cf_linear.bias.copy_(old.node_data_extractor[1].bias[CF:CF + 1])
-        new.cf_norm.load_state_dict(old.cf_norm.state_dict())
-        new.cf_head.load_state_dict(old.cf_head.state_dict())
-    x = torch.randn(40, HIDDEN)
-    a = old.post_process(x, shapes_dst=None, keep_x_dst_sharded=True)
-    b = new.post_process(x, shapes_dst=None, keep_x_dst_sharded=True)
-    assert b.shape == (40, EXPECT_N_OUT)
-    torch.testing.assert_close(a, b)
-    print("head arithmetic : identical to CFHead, capacityfactor at channel", CF)
+        stock[0].load_state_dict(head.node_data_extractor[0].state_dict())
+        stock[1].weight[keep] = head.node_data_extractor[1].weight
+        stock[1].bias[keep] = head.node_data_extractor[1].bias
+        stock[1].weight[CF] = head.cf_linear.weight[0]
+        stock[1].bias[CF] = head.cf_linear.bias[0]
+        ref = stock(x)
+        ref[:, CF] += head.cf_head(head.cf_norm(x)).squeeze(-1)
+    torch.testing.assert_close(out, ref)
+    print("head arithmetic : stock extractor + private MLP on capacityfactor, at channel", CF)
 
     weather_only = nn.Sequential(nn.LayerNorm(HIDDEN), nn.Linear(HIDDEN, EXPECT_N_OUT - 1))
-    new.node_data_extractor.load_state_dict(weather_only.state_dict(), strict=True)
+    head.node_data_extractor.load_state_dict(weather_only.state_dict(), strict=True)
     print("checkpoint load : weather-only extractor loads strictly")
 
     f = NewOutputPerStepMaskForecaster.__new__(NewOutputPerStepMaskForecaster)

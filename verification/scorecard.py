@@ -2,7 +2,7 @@
 """Weather scorecard on the test year: RMSE per variable and lead, whole domain and Belgian farm cells.
 
     python verification/scorecard.py RegularWeather                 # absolute RMSE
-    python verification/scorecard.py Wx25CF300 RegularWeather       # skill of the first against the last
+    python verification/scorecard.py Wx25CF300NoForcing RegularWeather   # skill of the first against the last
     python verification/scorecard.py RegularWeather /path/to/old/forecasts
 
 A run name reads inference/<run>/test/<epoch>/ (exactly one epoch folder); a folder path reads the

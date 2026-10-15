@@ -9,8 +9,8 @@ python inference/forecast.py <inference checkpoint> test         # every 3 h, 20
 ```
 
 Use the `inference-…ckpt` files; the others are training state. `<run>` and `<tag>` come from the
-checkpoint's path and name, e.g. `training/Wx25CF300/finetune/checkpoint/<id>/inference-anemoi-by_epoch-epoch_017-step_018000.ckpt`
-→ `inference/Wx25CF300/test/e017/`. Existing files are skipped, so a re-run retries only what failed.
+checkpoint's path and name, e.g. `training/Wx25CF300NoForcing/finetune/checkpoint/<id>/inference-anemoi-by_epoch-epoch_017-step_018000.ckpt`
+→ `inference/Wx25CF300NoForcing/test/e017/`. Existing files are skipped, so a re-run retries only what failed.
 
 Before running, the checkpoint is checked:
 

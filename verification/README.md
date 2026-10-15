@@ -3,8 +3,8 @@
 ## Choosing the epoch: `validate.py`
 
 ```bash
-python verification/validate.py Wx25CF300
-python verification/validate.py Wx25CF300 RegularWeather     # several runs in one table and figure
+python verification/validate.py Wx25CF300NoForcing
+python verification/validate.py Wx25CF300NoForcing RegularWeather     # several runs in one table and figure
 ```
 
 Scores every fine-tune epoch on the 48 validation inits, producing any missing forecasts first.
@@ -25,7 +25,7 @@ Choose the test epoch here, never on the test year.
 
 ```bash
 python verification/scorecard.py RegularWeather                  # absolute RMSE
-python verification/scorecard.py Wx25CF300 RegularWeather        # skill of the first vs the last
+python verification/scorecard.py Wx25CF300NoForcing RegularWeather        # skill of the first vs the last
 ```
 
 RMSE against CERRA for every weather variable (z, t, u, v, q on 9 levels; t2m, msl, ws10, ws100,
@@ -48,7 +48,7 @@ The Belgian total from every method on one paired sample (common inits; a case c
 every Belgian farm reports), MAE (% of 2261 MW), RMSE, bias, σ-ratio and correlation pooled over
 +3 … +33 h and +3 … +36 h, plus MAE per lead and one PNG. Methods are set at the top:
 
-- **direct**: a run's own capacityfactor head (Wx25CF300);
+- **direct**: a run's own capacityfactor head (Wx25CF300NoForcing);
 - **measured curve**: each farm's IEC method-of-bins curve, fitted on CERRA wind vs observed power
   over 2020-01 … 2024-01, applied to a run's forecast ws100 (RegularWeather);
 - **power transformer**: every variant in `powertransformer/train.py` whose output exists.
@@ -73,7 +73,7 @@ before. Saves `availability_BE.png`, the monthly median per farm.
 ## Local or domain-wide: `biasring.py`
 
 ```bash
-python verification/biasring.py                            # Wx25CF300 vs RegularWeather
+python verification/biasring.py                            # Wx25CF300NoForcing vs RegularWeather
 python verification/biasring.py <run> <reference>
 ```
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Launch one training stage: training/RUN/STAGE.yaml, output in training/RUN/STAGE/.
 
-    python training/train.py Wx25CF300 pretrain
-    python training/train.py Wx25CF300 finetune --warm-start <pretrain checkpoint>
+    python training/train.py RegularWeather pretrain
+    python training/train.py Wx25CF300NoForcing finetune --warm-start <pretrain checkpoint>
 
 Fills the config's "@key@" paths (paths.locations(), plus run_root and warm_start), writes the
 resolved config to training/RUN/STAGE/logs/config.yaml, and replaces this process with

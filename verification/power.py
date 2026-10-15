@@ -43,10 +43,9 @@ import xarray as xr
 import zarr
 from scipy.spatial import cKDTree
 
-DIRECT = {"Wx25CF300 head": "Wx25CF300", "Wx25CF300 detached head": "Wx25CF300Detached",
-          "Wx25CF300 no forcings": "Wx25CF300NoForcing"}
-CURVE = {"measured curve (RegularWeather wind)": "RegularWeather",
-         "measured curve (Wx25CF300 wind)": "Wx25CF300"}
+DIRECT = {"Hybrid": "Wx25CF300NoForcing"}
+CURVE = {"Power curve (RegularWeather wind)": "RegularWeather",
+         "Power curve (Hybrid wind)": "Wx25CF300NoForcing"}
 PT_RUN = "RegularWeather-e019"           # forecasts the power transformer was applied to
 CURVE_FIT = ("2020-01-01 00:00", "2024-01-31 21:00")
 REGIMES = [0.0, 4.5, 8.0, 12.0, np.inf]          # m/s, truth fleet ws100
@@ -60,12 +59,15 @@ N_WORKERS = 8
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "powertransformer"))
 import paths  # noqa: E402
-from train import VARIANTS  # noqa: E402
 
-POWERTRANSFORMER = {f"power transformer narrow (RW wind)": f"powertransformer/output/{PT_RUN}-narrow.nc"
-                   }         # one entry per variant in train.py; missing files skipped
+POWERTRANSFORMER = {"Transformer (RegularWeather wind)": f"powertransformer/output/{PT_RUN}-narrow.nc"}
+STYLE = {                                # label -> (colour, line style, marker); unlisted methods get grey
+    "Hybrid": ("tab:blue", "-", "D"),
+    "Power curve (Hybrid wind)": ("tab:blue", "--", "s"),
+    "Power curve (RegularWeather wind)": ("black", "--", "x"),
+    "Transformer (RegularWeather wind)": ("tab:red", "-", "^"),
+}
 
 
 def to_180(lon):
@@ -276,19 +278,13 @@ def main():
     for n in methods:
         print(f"  {n:{w}s}  " + "  ".join(f"{v:6.2f}" for v in mae[n]))
 
-    reds = plt.cm.Reds(np.linspace(0.45, 0.95, max(len(tables), 1)))
-
     def style(n):
-        if n in tables:
-            return reds[list(tables).index(n)], "-"
-        color = ("black" if "RegularWeather" in n else "tab:purple" if "detached" in n
-                 else "tab:green" if "no forcings" in n else "tab:blue")
-        return color, ("--" if n in CURVE else "-")
+        color, ls, marker = STYLE.get(n, ("grey", "-", "o"))
+        return dict(color=color, ls=ls, marker=marker, ms=5, mew=1.5, label=n)
 
     fig, ax = plt.subplots(figsize=(7, 4.2), layout="constrained")
     for n in methods:
-        color, ls = style(n)
-        ax.plot(LEADS, mae[n], marker="o", ms=3, ls=ls, color=color, label=n)
+        ax.plot(LEADS, mae[n], **style(n))
     ax.set(xlabel="lead time (h)", ylabel=f"MAE [% of {cap:.0f} MW]", xticks=LEADS,
            title=f"{REGION} total power, test year, {ok.any(1).sum()} inits")
     ax.grid(alpha=0.3)
@@ -301,9 +297,7 @@ def main():
     for g, ax in enumerate(axs.ravel()):
         m = (reg == g) & ok
         for n in methods:
-            color, ls = style(n)
-            ax.plot(LEADS, [np.abs(err[n][m[:, k], k]).mean() / cap * 100 for k in range(L)],
-                    marker="o", ms=3, ls=ls, color=color, label=n)
+            ax.plot(LEADS, [np.abs(err[n][m[:, k], k]).mean() / cap * 100 for k in range(L)], **style(n))
         ax.set(title=f"{labels[g]} m/s  ({share[g]:.0%} of cases)", ylabel=f"MAE [% of {cap:.0f} MW]", xticks=LEADS)
         ax.grid(alpha=0.3)
     for ax in axs[1]:

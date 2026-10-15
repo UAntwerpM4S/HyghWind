@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Is the power run's bias local to the farms, or domain-wide? Bias by distance from the BE farms.
 
-    python verification/biasring.py                          # Wx25CF300 against RegularWeather
+    python verification/biasring.py                          # Wx25CF300NoForcing against RegularWeather
     python verification/biasring.py <run> <reference>        # run names or forecast folders
 
 Every inner cell is put in one group by its distance from the nearest Belgian farm cell:
@@ -91,7 +91,7 @@ def score_block(args):
 
 
 def main():
-    run, ref = (sys.argv[1:3] if len(sys.argv) == 3 else ("Wx25CF300", "RegularWeather"))
+    run, ref = (sys.argv[1:3] if len(sys.argv) == 3 else ("Wx25CF300NoForcing", "RegularWeather"))
     k = paths.locations()
     (rl, rd, rf), (ql, qd, qf) = test_files(run), test_files(ref)
     names_common = sorted(set(rf) & set(qf))

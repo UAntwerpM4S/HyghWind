@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Choose the fine-tune epoch: score every epoch of one or more runs on the validation inits.
 
-    python verification/validate.py Wx25CF300
-    python verification/validate.py Wx25CF300 RegularWeather
+    python verification/validate.py Wx25CF300NoForcing
+    python verification/validate.py Wx25CF300NoForcing RegularWeather
 
 Missing forecasts are produced first with inference/forecast.py. Every epoch is scored on the
 same 48 inits, so the comparison is paired. Over leads +3 .. +36 h:
