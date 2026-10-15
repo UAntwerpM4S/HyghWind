@@ -9,7 +9,8 @@ Reads powertransformer/cerra_cells_BE.nc, writes powertransformer/checkpoints/<v
 
 VARIANTS is a small ablation around the base: half and double the channels, twice the blocks,
 and the base on another seed -- the last says how far a score moves with nothing changed, the
-yardstick for the other three.
+yardstick for the other three. narrow16/narrow8 continue the trend down from narrow (32), and
+narrow_seed1 is narrow's own seed yardstick.
 
 The window holds leads 0 .. +36 h; the target at lead 0 is masked, since the end-labelled power
 at the init needs wind from before it. Only +3 .. +36 h are trained and predicted.
@@ -42,6 +43,9 @@ VARIANTS = {
     "wide": ({**BASE, "model_dim": 128}, 0),
     "deep": ({**BASE, "num_layers": 4}, 0),
     "seed1": (BASE, 1),
+    "narrow16": ({**BASE, "model_dim": 16}, 0),
+    "narrow8": ({**BASE, "model_dim": 8, "n_heads": 2}, 0),
+    "narrow_seed1": ({**BASE, "model_dim": 32}, 1),
 }
 BATCH = 64
 EPOCHS = 40

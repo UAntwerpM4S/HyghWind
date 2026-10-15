@@ -36,6 +36,9 @@ python powertransformer/apply.py /path/to/old/forecasts
 | `wide` | 128 channels | ~400k |
 | `deep` | 4 blocks | ~200k |
 | `seed1` | base on seed 1 | ~100k |
+| `narrow16` | 16 channels | ~7k |
+| `narrow8` | 8 channels, 2 heads | ~2k |
+| `narrow_seed1` | narrow on seed 1 | ~26k |
 
 `seed1` is the yardstick: a variant that differs from `base` by less than `seed1` does is noise.
 
@@ -45,7 +48,7 @@ clear the gitignored files (`rm powertransformer/checkpoints/* powertransformer/
 `train.py` + `apply.py` once more. Retraining takes minutes and leaves `base.pt` matching the code.
 
 ```bash
-for v in base narrow wide deep seed1; do python powertransformer/train.py $v && python powertransformer/apply.py RegularWeather $v; done
+for v in narrow16 narrow8 narrow_seed1; do python powertransformer/train.py $v && python powertransformer/apply.py RegularWeather $v; done
 python verification/power.py          # every variant that exists, on the same paired sample
 ```
 
