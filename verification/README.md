@@ -82,3 +82,20 @@ from the nearest Belgian farm cell: the 15 farm cells, ≤ 25 km, 25–75 km, 75
 (UK farm cells left out — they are trained too). The figure plots the run's bias minus the
 reference's per group: a step at the farm cells means a local change where power is trained, a
 decay with distance means it spreads through the model.
+
+## Data for your own figures
+
+Set `SAVE_DATA = True` at the top of `power.py`, `scorecard.py` or `biasring.py` to also write the
+numbers behind every figure as CSV to `verification/data/` (gitignored), e.g. for pgfplots
+(`\addplot table [col sep=comma, x=lead_h, y=mae_pct]`) or plotting on a laptop:
+
+| file | rows |
+|---|---|
+| `power_BE_cases.csv` | every (init, lead): observed and predicted Belgian total (MW) per method, `paired` flag, truth fleet ws100, regime |
+| `power_BE_leads.csv` | per lead and method: MAE and RMSE (% of capacity), bias (MW), n |
+| `power_BE_regimes.csv` | the same per wind regime |
+| `scorecard_<runs>.csv` | RMSE per run, region, variable and lead |
+| `biasring_<run>_<ref>.csv` | bias, RMSE and centred RMSE per run, distance group, variable and lead |
+| `biasring_<run>_<ref>_sectors.csv` | the per-direction wind change at the farm cells |
+
+The cases file lets you recompute any score, or bootstrap confidence intervals, locally.

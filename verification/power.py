@@ -54,6 +54,7 @@ MIN_BIN = 30
 LEADS = list(range(3, 37, 3))
 REGION = "BE"
 PLOT_METRIC = "mae"                              # per-lead table and figures: "mae" or "rmse"
+SAVE_DATA = False                                # also write the plotted numbers as CSV to verification/data/
 EXCLUDE = []                                     # farm names as in farms.csv
 N_WORKERS = 8
 
@@ -180,6 +181,38 @@ def one_init(job):
     return init, out
 
 
+def save_data(inits, pred, obs, ok, reg, labels, fleet_ws, methods, cap):
+    """Every paired case, plus the per-lead and per-regime scores the figures show, as CSV."""
+    out = HERE / "data"
+    out.mkdir(exist_ok=True)
+    N, L = obs.shape
+    cases = pd.DataFrame({"init": np.repeat(pd.DatetimeIndex(inits), L), "lead_h": np.tile(LEADS, N)})
+    cases["valid_time"] = cases.init + pd.to_timedelta(cases.lead_h, unit="h")
+    cases["paired"] = ok.ravel()
+    cases["obs_MW"] = obs.ravel()
+    cases["fleet_ws100"] = fleet_ws.ravel()
+    cases["regime"] = [labels[g] if 0 <= g < len(labels) else "" for g in reg.ravel()]
+    for n in methods:
+        cases[n] = pred[n].ravel()
+    cases.to_csv(out / f"power_{REGION}_cases.csv", index=False, float_format="%.3f")
+
+    def scores(mask_of):
+        rows = []
+        for n in methods:
+            for k, h in enumerate(LEADS):
+                for key, m in mask_of(k):
+                    e = (pred[n][:, k] - obs[:, k])[m]
+                    rows.append({**key, "lead_h": h, "method": n, "n": e.size,
+                                 "mae_pct": np.abs(e).mean() / cap * 100, "rmse_pct": np.sqrt((e ** 2).mean()) / cap * 100,
+                                 "bias_MW": e.mean()})
+        return pd.DataFrame(rows)
+
+    scores(lambda k: [({}, ok[:, k])]).to_csv(out / f"power_{REGION}_leads.csv", index=False, float_format="%.4f")
+    scores(lambda k: [({"regime": lab}, ok[:, k] & (reg[:, k] == g)) for g, lab in enumerate(labels)]).to_csv(
+        out / f"power_{REGION}_regimes.csv", index=False, float_format="%.4f")
+    print(f"\nsaved data: {out.relative_to(ROOT)}/power_{REGION}_{{cases,leads,regimes}}.csv")
+
+
 def main():
     k = paths.locations()
     z = zarr.open(str(k["cerra_power"]), mode="r")
@@ -283,6 +316,10 @@ def main():
     mae = {n: np.array([score(err[n][:, k]) for k in range(L)]) for n in methods}
     for n in methods:
         print(f"  {n:{w}s}  " + "  ".join(f"{v:6.2f}" for v in mae[n]))
+
+    if SAVE_DATA:
+        save_data(inits, pred, obs_vt, ok, reg, labels, fleet.reindex(pd.DatetimeIndex(vt.ravel())).to_numpy().reshape(N, L),
+                  methods, cap)
 
     def style(n):
         color, ls, marker = STYLE.get(n, ("grey", "-", "o"))

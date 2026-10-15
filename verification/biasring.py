@@ -45,6 +45,7 @@ LEADS = list(range(3, 37, 3))
 SHOW_LEADS = [3, 12, 24, 36]
 N_WORKERS = 8
 SECTORS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+SAVE_DATA = False                    # also write the tables as CSV to verification/data/
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -174,6 +175,20 @@ def main():
     print(f"{'all':>6s} {int(cnt.sum()):8d} {'':6s} {'':10s} {(du * w).sum():8.3f} {(dv * w).sum():8.3f} "
           f"{(along * w).sum():8.3f} {(cross * w).sum():8.3f} {(dws * w).sum():8.3f}")
     print("  along < 0: slower along the flow; cross > 0: turned counter-clockwise (backed), < 0: clockwise (veered)\n")
+
+    if SAVE_DATA:
+        d = HERE / "data"
+        d.mkdir(exist_ok=True)
+        tag = f"{rl}_{ql}".replace("/", "-")
+        rows = [{"run": label, "group": nm, "variable": name, "lead_h": h,
+                 **{q: stats[label][q][v, kk, g] for q in ("bias", "rmse", "crmse")}}
+                for label in (rl, ql) for g, nm in enumerate(groups) for v, name in enumerate(VARS)
+                for kk, h in enumerate(LEADS)]
+        pd.DataFrame(rows).to_csv(d / f"biasring_{tag}.csv", index=False, float_format="%.6g")
+        pd.DataFrame({"sector": SECTORS, "cases": cnt.astype(int), "share": cnt / cnt.sum(), "mean_flow_ms": speed,
+                      "d_u": du, "d_v": dv, "along": along, "cross": cross, "d_ws100": dws}).to_csv(
+            d / f"biasring_{tag}_sectors.csv", index=False, float_format="%.6g")
+        print(f"saved data: {d.relative_to(ROOT)}/biasring_{tag}{{,_sectors}}.csv")
 
     fig2, ax2 = plt.subplots(figsize=(8, 4.2), layout="constrained")
     x = np.arange(len(SECTORS))

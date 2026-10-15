@@ -39,6 +39,7 @@ REGION = "BE"                    # farm cells scored besides the domain: "BE", "
 N_WORKERS = 8
 CLIP = 0.10                      # colour limit of the skill heatmap, +-10 %
 PRINT_LEADS = [3, 12, 24, 36]
+SAVE_DATA = False                # also write every RMSE as CSV to verification/data/
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -158,6 +159,15 @@ def main():
             print(f"RMSE  {r}  {reg}   (leads in h)")
             print(scores[r][reg][PRINT_LEADS].to_string(float_format=lambda x: f"{x:.4g}"))
             print()
+
+    if SAVE_DATA:
+        d = HERE / "data"
+        d.mkdir(exist_ok=True)
+        rows = [{"run": r, "region": reg, "variable": v, "lead_h": h, "rmse": scores[r][reg].loc[v, h]}
+                for r in runs for reg in ("domain", REGION) for v in VARS for h in LEADS]
+        f = d / f"scorecard_{'_'.join(runs).replace('/', '-')}.csv"
+        pd.DataFrame(rows).to_csv(f, index=False, float_format="%.6g")
+        print(f"saved data: {f.relative_to(ROOT)}  (skill = rmse_run / rmse_ref - 1, ref = last run)\n")
 
     out = HERE / f"scorecard_{'_'.join(runs).replace('/', '-')}.png"
     if len(runs) == 1:
