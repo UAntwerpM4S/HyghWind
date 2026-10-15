@@ -78,7 +78,7 @@ python verification/biasring.py <run> <reference>
 ```
 
 Bias, RMSE and centred RMSE of ws100, ws10, u/v at 1000 hPa, msl and t2m, grouped by distance
-from the nearest Belgian farm cell: the 15 farm cells, ≤ 25 km, 25–75 km, 75–200 km, > 200 km
+from the nearest Belgian farm cell: the 15 farm cells, ≤ 10 km, 10–20, 20–50, 50–100, 100–200 km, > 200 km
 (UK farm cells left out — they are trained too). The figure plots the run's bias minus the
 reference's per group: a step at the farm cells means a local change where power is trained, a
 decay with distance means it spreads through the model.

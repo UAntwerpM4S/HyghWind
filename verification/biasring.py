@@ -6,7 +6,7 @@
 
 Every inner cell is put in one group by its distance from the nearest Belgian farm cell:
 
-    BE farm cells | <= 25 km | 25-75 km | 75-200 km | > 200 km
+    BE farm cells | <= 10 km | 10-20 km | 20-50 km | 50-100 km | 100-200 km | > 200 km
 
 UK farm cells are left out: they carry a power target too, and would put trained cells into the
 rings. For each group, variable and lead: bias (forecast - CERRA), RMSE and centred RMSE
@@ -40,7 +40,7 @@ from scipy.spatial import cKDTree
 from scorecard import test_files, to_180
 
 VARS = ["ws100", "ws10", "u_1000", "v_1000", "msl", "t2m"]
-RINGS = [25.0, 75.0, 200.0]          # km from the nearest BE farm cell
+RINGS = [10.0, 20.0, 50.0, 100.0, 200.0]   # km from the nearest BE farm cell
 LEADS = list(range(3, 37, 3))
 SHOW_LEADS = [3, 12, 24, 36]
 N_WORKERS = 8
