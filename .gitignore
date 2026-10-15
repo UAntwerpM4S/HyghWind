@@ -51,3 +51,5 @@ __pycache__/
 
 # Per-machine path overrides
 paths.local.yaml
+
+Manuscript/*
