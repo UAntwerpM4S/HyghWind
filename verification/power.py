@@ -53,6 +53,7 @@ BIN_WIDTH = 0.5
 MIN_BIN = 30
 LEADS = list(range(3, 37, 3))
 REGION = "BE"
+PLOT_METRIC = "mae"                              # per-lead table and figures: "mae" or "rmse"
 EXCLUDE = []                                     # farm names as in farms.csv
 N_WORKERS = 8
 
@@ -272,9 +273,14 @@ def main():
             cells_txt.append(f"{np.abs(e).mean() / cap * 100:6.2f} / {e.mean():+6.0f}")
         print(f"  {n:{w}s}  " + "  ".join(f"{c:>15s}" for c in cells_txt))
 
-    print(f"\nMAE per lead, % of {cap:.0f} MW")
+    def score(e):
+        e = e[np.isfinite(e)]
+        return (np.sqrt((e ** 2).mean()) if PLOT_METRIC == "rmse" else np.abs(e).mean()) / cap * 100
+
+    name = PLOT_METRIC.upper()
+    print(f"\n{name} per lead, % of {cap:.0f} MW")
     print(f"  {'method':{w}s}  " + "  ".join(f"{h:>5d}h" for h in LEADS))
-    mae = {n: np.array([np.nanmean(np.abs(err[n][:, k])) / cap * 100 for k in range(L)]) for n in methods}
+    mae = {n: np.array([score(err[n][:, k]) for k in range(L)]) for n in methods}
     for n in methods:
         print(f"  {n:{w}s}  " + "  ".join(f"{v:6.2f}" for v in mae[n]))
 
@@ -285,11 +291,11 @@ def main():
     fig, ax = plt.subplots(figsize=(7, 4.2), layout="constrained")
     for n in methods:
         ax.plot(LEADS, mae[n], **style(n))
-    ax.set(xlabel="lead time (h)", ylabel=f"MAE [% of {cap:.0f} MW]", xticks=LEADS,
+    ax.set(xlabel="lead time (h)", ylabel=f"{name} [% of {cap:.0f} MW]", xticks=LEADS,
            title=f"{REGION} total power, test year, {ok.any(1).sum()} inits")
     ax.grid(alpha=0.3)
     ax.legend(fontsize=8)
-    out = HERE / f"power_{REGION}.png"
+    out = HERE / f"power_{REGION}{'' if PLOT_METRIC == 'mae' else '_' + PLOT_METRIC}.png"
     fig.savefig(out, dpi=150)
     print(f"\nsaved {out.relative_to(ROOT)}")
 
@@ -297,14 +303,14 @@ def main():
     for g, ax in enumerate(axs.ravel()):
         m = (reg == g) & ok
         for n in methods:
-            ax.plot(LEADS, [np.abs(err[n][m[:, k], k]).mean() / cap * 100 for k in range(L)], **style(n))
-        ax.set(title=f"{labels[g]} m/s  ({share[g]:.0%} of cases)", ylabel=f"MAE [% of {cap:.0f} MW]", xticks=LEADS)
+            ax.plot(LEADS, [score(err[n][m[:, k], k]) for k in range(L)], **style(n))
+        ax.set(title=f"{labels[g]} m/s  ({share[g]:.0%} of cases)", ylabel=f"{name} [% of {cap:.0f} MW]", xticks=LEADS)
         ax.grid(alpha=0.3)
     for ax in axs[1]:
         ax.set_xlabel("lead time (h)")
     axs[0, 0].legend(fontsize=7)
     fig.suptitle(f"{REGION} total power by CERRA truth wind regime, test year")
-    out = HERE / f"power_{REGION}_regimes.png"
+    out = HERE / f"power_{REGION}_regimes{'' if PLOT_METRIC == 'mae' else '_' + PLOT_METRIC}.png"
     fig.savefig(out, dpi=150)
     print(f"saved {out.relative_to(ROOT)}")
 
