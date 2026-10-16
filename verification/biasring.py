@@ -39,13 +39,16 @@ from scipy.spatial import cKDTree
 
 from scorecard import test_files, to_180
 
-VARS = ["ws100", "ws10", "u_1000", "v_1000", "msl", "t2m"]
+VARS = ["ws100", "ws10", "u_1000", "v_1000", "msl", "t2m"]   # any CERRA variables, e.g. "t_850", "q_1000", "z_500"
 RINGS = [10.0, 20.0, 50.0, 100.0, 200.0]   # km from the nearest BE farm cell
 LEADS = list(range(3, 37, 3))
 SHOW_LEADS = [3, 12, 24, 36]
 N_WORKERS = 8
 SECTORS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 SAVE_DATA = False                    # also write the tables as CSV to verification/data/
+
+SECTOR_VARS = ["u_1000", "v_1000", "ws100"]  # always read: the wind-direction split needs them
+ALL = list(dict.fromkeys(VARS + SECTOR_VARS))
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -57,18 +60,18 @@ def score_block(args):
     files, truth_path, t2f, onehot = args
     truth = open_dataset(truth_path)
     d2i = {pd.Timestamp(d): i for i, d in enumerate(truth.dates)}
-    vidx = [truth.name_to_index[v] for v in VARS]
-    V, L, G = len(VARS), len(LEADS), onehot.shape[1]
+    vidx = [truth.name_to_index[v] for v in ALL]
+    V, L, G = len(ALL), len(LEADS), onehot.shape[1]
     sse, se, n = (np.zeros((V, L, G)) for _ in range(3))
     sec = np.zeros((len(SECTORS), 6))         # truth u, truth v, err u, err v, err ws100, count
     be = np.nonzero(onehot[:, 0])[0]
-    iu, iv, iw = VARS.index("u_1000"), VARS.index("v_1000"), VARS.index("ws100")
+    iu, iv, iw = ALL.index("u_1000"), ALL.index("v_1000"), ALL.index("ws100")
     cache = {}
     for init, path in files:
         cache = {t: a for t, a in cache.items() if t > init}
         with xr.open_dataset(path) as f:
             pos = {pd.Timestamp(t): j for j, t in enumerate(f.time.values)}
-            fc = np.stack([f[v].values[:, t2f] for v in VARS], 1)
+            fc = np.stack([f[v].values[:, t2f] for v in ALL], 1)
         for k, h in enumerate(LEADS):
             vt = init + pd.Timedelta(hours=h)
             if vt not in pos or vt not in d2i:
@@ -142,7 +145,8 @@ def main():
                         "sec": sec}
 
     ki = [LEADS.index(h) for h in SHOW_LEADS]
-    for v, name in enumerate(VARS):
+    for name in VARS:
+        v = ALL.index(name)
         print("=" * 96)
         print(f"{name}   bias = forecast - CERRA   (rmse / centred rmse in brackets at +{SHOW_LEADS[-1]} h)")
         print(f"{'group':15s} {'run':22s}" + "".join(f"{f'+{h}h':>10s}" for h in SHOW_LEADS) + "    rmse   crmse")
@@ -182,8 +186,8 @@ def main():
         tag = f"{rl}_{ql}".replace("/", "-")
         rows = [{"run": label, "group": nm, "variable": name, "lead_h": h,
                  **{q: stats[label][q][v, kk, g] for q in ("bias", "rmse", "crmse")}}
-                for label in (rl, ql) for g, nm in enumerate(groups) for v, name in enumerate(VARS)
-                for kk, h in enumerate(LEADS)]
+                for label in (rl, ql) for g, nm in enumerate(groups) for name in VARS
+                for v in [ALL.index(name)] for kk, h in enumerate(LEADS)]
         pd.DataFrame(rows).to_csv(d / f"biasring_{tag}.csv", index=False, float_format="%.6g")
         pd.DataFrame({"sector": SECTORS, "cases": cnt.astype(int), "share": cnt / cnt.sum(), "mean_flow_ms": speed,
                       "d_u": du, "d_v": dv, "along": along, "cross": cross, "d_ws100": dws}).to_csv(
@@ -205,8 +209,13 @@ def main():
     fig2.savefig(out2, dpi=150)
     print(f"saved {out2.relative_to(ROOT)}")
 
-    fig, axs = plt.subplots(2, 3, figsize=(15, 7.5), layout="constrained")
-    for ax, (v, name) in zip(axs.ravel(), enumerate(VARS)):
+    ncol = min(3, len(VARS))
+    nrow = -(-len(VARS) // ncol)
+    fig, axs = plt.subplots(nrow, ncol, figsize=(5 * ncol, 3.75 * nrow), layout="constrained", squeeze=False)
+    for ax in axs.ravel()[len(VARS):]:
+        ax.axis("off")
+    for ax, name in zip(axs.ravel(), VARS):
+        v = ALL.index(name)
         for kk, h in zip(ki, SHOW_LEADS):
             ax.plot(range(G), stats[rl]["bias"][v, kk] - stats[ql]["bias"][v, kk], "o-", ms=4, label=f"+{h} h")
         ax.axhline(0, color="0.5", lw=1)
