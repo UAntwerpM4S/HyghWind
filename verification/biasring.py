@@ -37,7 +37,7 @@ it is smeared into rings around the centroid. So the sector maps and the composi
 as anomalies: each cell's all-direction mean change ("all" map) subtracted first. What is left
 turns with the wind: a wake is then a dipole, negative downstream and positive upstream.
 
-Cells within UK_KM of a UK farm cell are left out of the upstream/downstream split and the maps:
+With UK_KM set, cells within UK_KM of a UK farm cell are left out of the upstream/downstream split and the maps:
 the UK farms carry a power target too, and their own adjustment would pass for a BE wake.
 
 Prints every number; saves verification/biasring_<run>_<ref>.png, ..._sectors.png, ..._sides.png
@@ -74,7 +74,7 @@ SIDE_COS = np.cos(np.radians(45.0))
 MAP_KM = 150.0                       # cells within this distance of a BE farm cell go on the maps
 MAP_BIN_KM = 5.0                     # grid spacing of the flow-aligned composite
 MAP_VAR = "ws100"
-UK_KM = 20.0                         # cells this close to a UK farm cell are left out of the sides and maps
+UK_KM = None                         # km; cells this close to a UK farm cell leave the sides and maps (None = keep all)
 COMP_MIN_N = 0.2                     # composite bins with fewer cases than this fraction of the maximum are blanked
 
 SECTOR_VARS = ["u_1000", "v_1000", "ws100"]  # always read: the wind-direction split needs them
@@ -203,8 +203,8 @@ def main():
     print(f"  {'UK farm cells':15s} {(~keep).sum():7d} cells (left out)\n")
 
     duk, _ = cKDTree(np.c_[lon[uk] * ck, lat[uk]]).query(np.c_[lon * ck, lat], k=1)
-    far_uk = duk * 111.195 > UK_KM
-    print(f"left out of the sides and maps: {(~far_uk & (km <= MAP_KM)).sum()} cells within {UK_KM:g} km "
+    far_uk = duk * 111.195 > UK_KM if UK_KM is not None else np.ones(lat.size, bool)
+    print(f"left out of the sides and maps: {(~far_uk & (km <= MAP_KM)).sum()} cells within {UK_KM} km "
           f"of a UK farm cell\n")
     near = np.nonzero((grp > 0) & (km <= SIDE_BANDS[-1]) & far_uk)[0]   # non-farm cells near the BE farms
     ox = (lon[near] - lon[be][nn[near]]) * ck * 111.195       # km east of the nearest BE farm cell
