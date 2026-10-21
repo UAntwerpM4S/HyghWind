@@ -21,7 +21,14 @@ sector (8 x 45 deg, by the CERRA direction the wind blows FROM) into an along-fl
 relative to the sector's mean CERRA flow. A wake slows the flow along its own direction in every
 sector: along-flow negative, cross-flow ~0. A decoder artefact need not respect the flow.
 
-Prints every number; saves verification/biasring_<run>_<ref>.png and ..._sectors.png.
+Third, upstream vs downstream: every cell within SIDE_BANDS[-1] km of a BE farm cell (farm cells
+themselves excluded) is classed, per case, by where it lies relative to its nearest BE farm cell
+and the CERRA 1000 hPa wind at the farms (mean over the farm cells): downstream within 45 deg of
+the direction the wind blows TO, upstream within 45 deg of the opposite, lateral otherwise. A wake
+lowers the wind downstream and hardly upstream; a general local adjustment would not care. Only
+cases whose farm-mean CERRA ws100 lies in SIDE_WS are used.
+
+Prints every number; saves verification/biasring_<run>_<ref>.png, ..._sectors.png and ..._sides.png.
 """
 
 import sys
@@ -46,9 +53,14 @@ SHOW_LEADS = [3, 12, 24, 36]
 N_WORKERS = 8
 SECTORS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 SAVE_DATA = False                    # also write the tables as CSV to verification/data/
+SIDE_BANDS = [0.0, 10.0, 20.0, 50.0, 100.0]   # km from the nearest BE farm cell, upstream/downstream split
+SIDE_VARS = ["ws100", "ws10"]
+SIDE_WS = (0.0, np.inf)              # m/s: only cases with the farm-mean CERRA ws100 in this range, e.g. (4, 12)
+SIDES = ["downstream", "lateral", "upstream"]
+SIDE_COS = np.cos(np.radians(45.0))
 
 SECTOR_VARS = ["u_1000", "v_1000", "ws100"]  # always read: the wind-direction split needs them
-ALL = list(dict.fromkeys(VARS + SECTOR_VARS))
+ALL = list(dict.fromkeys(VARS + SECTOR_VARS + SIDE_VARS))
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -57,7 +69,7 @@ import paths  # noqa: E402
 
 
 def score_block(args):
-    files, truth_path, t2f, onehot = args
+    files, truth_path, t2f, onehot, (near, band, ox, oy, nb) = args
     truth = open_dataset(truth_path)
     d2i = {pd.Timestamp(d): i for i, d in enumerate(truth.dates)}
     vidx = [truth.name_to_index[v] for v in ALL]
@@ -66,6 +78,8 @@ def score_block(args):
     sec = np.zeros((len(SECTORS), 6))         # truth u, truth v, err u, err v, err ws100, count
     be = np.nonzero(onehot[:, 0])[0]
     iu, iv, iw = ALL.index("u_1000"), ALL.index("v_1000"), ALL.index("ws100")
+    isv = [ALL.index(v) for v in SIDE_VARS]
+    side_s, side_n = np.zeros((len(SIDE_VARS), nb * 3)), np.zeros((len(SIDE_VARS), nb * 3))
     cache = {}
     for init, path in files:
         cache = {t: a for t, a in cache.items() if t > init}
@@ -91,7 +105,20 @@ def score_block(args):
             for col, val in enumerate((tu, tv, d[iu, be], d[iv, be], d[iw, be])):
                 np.add.at(sec[:, col], s[good], val[good])
             np.add.at(sec[:, 5], s[good], 1.0)
-    return sse, se, n, sec
+            if not SIDE_WS[0] <= np.nanmean(cache[vt][iw, be]) < SIDE_WS[1]:
+                continue
+            mu, mv = np.nanmean(tu), np.nanmean(tv)              # farm-mean CERRA wind, blowing TO (mu, mv)
+            sp = np.hypot(mu, mv)
+            if not sp > 0:
+                continue
+            c = (ox * mu + oy * mv) / sp                          # cos(angle) between the cell's offset and the flow
+            key = band * 3 + np.where(c > SIDE_COS, 0, np.where(c < -SIDE_COS, 2, 1))
+            for j, vi in enumerate(isv):
+                x = d[vi, near]
+                okx = np.isfinite(x)
+                np.add.at(side_s[j], key[okx], x[okx])
+                np.add.at(side_n[j], key[okx], 1.0)
+    return sse, se, n, sec, side_s, side_n
 
 
 def main():
@@ -115,7 +142,8 @@ def main():
     be, uk = np.unique(tc[tt.region.values == "BE"]), np.unique(tc[tt.region.values == "UK"])
 
     ck = np.cos(np.radians(lat[be].mean()))
-    km = cKDTree(np.c_[lon[be] * ck, lat[be]]).query(np.c_[lon * ck, lat], k=1)[0] * 111.195
+    dbe, nn = cKDTree(np.c_[lon[be] * ck, lat[be]]).query(np.c_[lon * ck, lat], k=1)
+    km = dbe * 111.195
     grp = np.full(lat.size, len(RINGS) + 1)
     for g, edge in reversed(list(enumerate(RINGS))):
         grp[km <= edge] = g + 1
@@ -133,16 +161,26 @@ def main():
         print(f"  {nm:15s} {counts[g]:7d} cells")
     print(f"  {'UK farm cells':15s} {(~keep).sum():7d} cells (left out)\n")
 
+    near = np.nonzero((grp > 0) & (km <= SIDE_BANDS[-1]))[0]   # non-farm, non-UK cells near the BE farms
+    ox = (lon[near] - lon[be][nn[near]]) * ck * 111.195       # km east of the nearest BE farm cell
+    oy = (lat[near] - lat[be][nn[near]]) * 111.195            # km north
+    r = np.hypot(ox, oy)
+    ox, oy = ox / r, oy / r
+    nb = len(SIDE_BANDS) - 1
+    band = np.searchsorted(SIDE_BANDS[1:], km[near], side="left")
+    bands = [f"{SIDE_BANDS[i]:.0f}-{SIDE_BANDS[i + 1]:.0f} km" for i in range(nb)]
+    side = (near, band, ox, oy, nb)
+
     stats = {}
     for label, files in ((rl, rf), (ql, qf)):
         items = sorted((pd.to_datetime(nm[9:23], format="%Y%m%d%H%M%S"), files[nm]) for nm in names_common)
         blocks = [b for b in np.array_split(np.arange(len(items)), N_WORKERS * 4) if b.size]
         with Pool(N_WORKERS) as pool:
-            parts = pool.map(score_block, [([items[i] for i in b], k["cerra_power"], t2f, onehot) for b in blocks])
-        sse, se, n, sec = (sum(p[i] for p in parts) for i in range(4))
+            parts = pool.map(score_block, [([items[i] for i in b], k["cerra_power"], t2f, onehot, side) for b in blocks])
+        sse, se, n, sec, ss, sn = (sum(p[i] for p in parts) for i in range(6))
         rmse, bias = np.sqrt(sse / n), se / n
         stats[label] = {"bias": bias, "rmse": rmse, "crmse": np.sqrt(np.maximum(rmse ** 2 - bias ** 2, 0)),
-                        "sec": sec}
+                        "sec": sec, "side": ss / np.where(sn > 0, sn, np.nan), "side_n": sn}
 
     ki = [LEADS.index(h) for h in SHOW_LEADS]
     for name in VARS:
@@ -180,6 +218,18 @@ def main():
           f"{(along * w).sum():8.3f} {(cross * w).sum():8.3f} {(dws * w).sum():8.3f}")
     print("  along < 0: slower along the flow; cross > 0: turned counter-clockwise (backed), < 0: clockwise (veered)\n")
 
+    sd = (stats[rl]["side"] - stats[ql]["side"]).reshape(len(SIDE_VARS), nb, 3)
+    sn = stats[ql]["side_n"].reshape(len(SIDE_VARS), nb, 3)
+    print("=" * 96)
+    print(f"Upstream vs downstream of the BE farms, by CERRA 1000 hPa wind at the farms, all leads pooled, "
+          f"farm-mean ws100 in [{SIDE_WS[0]:g}, {SIDE_WS[1]:g}) m/s: {rl} minus {ql}")
+    for j, name in enumerate(SIDE_VARS):
+        print(f"{name:10s} {'band':>10s}" + "".join(f"{sdn:>12s}" for sdn in SIDES) + "   down - up   (cell-cases down/lat/up)")
+        for b in range(nb):
+            print(f"{'':10s} {bands[b]:>10s}" + "".join(f"{sd[j, b, i]:12.4f}" for i in range(3))
+                  + f"   {sd[j, b, 0] - sd[j, b, 2]:9.4f}   ({int(sn[j, b, 0])}/{int(sn[j, b, 1])}/{int(sn[j, b, 2])})")
+    print("  a wake: downstream clearly more negative than upstream, the gap shrinking with distance\n")
+
     if SAVE_DATA:
         d = HERE / "data"
         d.mkdir(exist_ok=True)
@@ -192,7 +242,11 @@ def main():
         pd.DataFrame({"sector": SECTORS, "cases": cnt.astype(int), "share": cnt / cnt.sum(), "mean_flow_ms": speed,
                       "d_u": du, "d_v": dv, "along": along, "cross": cross, "d_ws100": dws}).to_csv(
             d / f"biasring_{tag}_sectors.csv", index=False, float_format="%.6g")
-        print(f"saved data: {d.relative_to(ROOT)}/biasring_{tag}{{,_sectors}}.csv")
+        pd.DataFrame([{"variable": name, "band": bands[b], "side": SIDES[i], "d_bias": sd[j, b, i],
+                       "cell_cases": int(sn[j, b, i])}
+                      for j, name in enumerate(SIDE_VARS) for b in range(nb) for i in range(3)]).to_csv(
+            d / f"biasring_{tag}_sides.csv", index=False, float_format="%.6g")
+        print(f"saved data: {d.relative_to(ROOT)}/biasring_{tag}{{,_sectors,_sides}}.csv")
 
     fig2, ax2 = plt.subplots(figsize=(8, 4.2), layout="constrained")
     x = np.arange(len(SECTORS))
@@ -208,6 +262,21 @@ def main():
     out2 = HERE / f"biasring_{rl}_{ql}_sectors.png".replace("/", "-")
     fig2.savefig(out2, dpi=150)
     print(f"saved {out2.relative_to(ROOT)}")
+
+    fig3, axs3 = plt.subplots(1, len(SIDE_VARS), figsize=(5 * len(SIDE_VARS), 3.75), layout="constrained", squeeze=False)
+    for j, (ax, name) in enumerate(zip(axs3[0], SIDE_VARS)):
+        for i, (sdn, mk) in enumerate(zip(SIDES, ("v", "o", "^"))):
+            ax.plot(range(nb), sd[j, :, i], marker=mk, label=sdn)
+        ax.axhline(0, color="0.5", lw=1)
+        ax.set_xticks(range(nb), bands, fontsize=8)
+        ax.set(title=name, xlabel="distance from the nearest BE farm cell", ylabel=f"bias {rl} - bias {ql}")
+        ax.grid(alpha=0.3)
+    axs3[0, 0].legend(fontsize=8)
+    fig3.suptitle(f"Upstream vs downstream of the BE farms (CERRA wind at the farms), ws100 in "
+                  f"[{SIDE_WS[0]:g}, {SIDE_WS[1]:g}) m/s")
+    out3 = HERE / f"biasring_{rl}_{ql}_sides.png".replace("/", "-")
+    fig3.savefig(out3, dpi=150)
+    print(f"saved {out3.relative_to(ROOT)}")
 
     ncol = min(3, len(VARS))
     nrow = -(-len(VARS) // ncol)

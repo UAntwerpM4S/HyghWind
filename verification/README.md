@@ -83,6 +83,12 @@ from the nearest Belgian farm cell: the 15 farm cells, ≤ 10 km, 10–20, 20–
 reference's per group: a step at the farm cells means a local change where power is trained, a
 decay with distance means it spreads through the model.
 
+Two splits at the farms follow. Per CERRA wind direction (`_sectors.png`): the change in the
+1000 hPa wind along and across the flow, and in ws100. Upstream vs downstream (`_sides.png`):
+cells within 100 km are classed per case as downstream, lateral or upstream of their nearest
+farm cell by the CERRA wind at the farms; a wake lowers the wind downstream, not upstream.
+`SIDE_WS` restricts this to a farm-mean wind-speed range, e.g. `(4, 12)` where power responds.
+
 ## Data for your own figures
 
 Set `SAVE_DATA = True` at the top of `power.py`, `scorecard.py` or `biasring.py` to also write the
@@ -97,5 +103,6 @@ numbers behind every figure as CSV to `verification/data/` (gitignored), e.g. fo
 | `scorecard_<runs>.csv` | RMSE per run, region, variable and lead |
 | `biasring_<run>_<ref>.csv` | bias, RMSE and centred RMSE per run, distance group, variable and lead |
 | `biasring_<run>_<ref>_sectors.csv` | the per-direction wind change at the farm cells |
+| `biasring_<run>_<ref>_sides.csv` | the ws100/ws10 change per distance band, downstream / lateral / upstream |
 
 The cases file lets you recompute any score, or bootstrap confidence intervals, locally.

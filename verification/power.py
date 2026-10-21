@@ -46,7 +46,8 @@ from scipy.spatial import cKDTree
 DIRECT = {"Hybrid": "Wx25CF300NoForcing"}
 CURVE = {"Power curve (RegularWeather wind)": "RegularWeather",
          "Power curve (Hybrid wind)": "Wx25CF300NoForcing"}
-PT_RUN = "RegularWeather-e019"           # forecasts the power transformer was applied to
+PT_RUN = "RegularWeather-e019"           # forecasts the power transformer was applied to (benchmark)
+PT_HYBRID = "Wx25CF300NoForcing-e019"    # ... and to the hybrid's wind (diagnostic; missing file = skipped)
 CURVE_FIT = ("2020-01-01 00:00", "2024-01-31 21:00")
 REGIMES = [0.0, 4.5, 8.0, 12.0, np.inf]          # m/s, truth fleet ws100
 BIN_WIDTH = 0.5
@@ -63,12 +64,14 @@ ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
 import paths  # noqa: E402
 
-POWERTRANSFORMER = {"Transformer (RegularWeather wind)": f"powertransformer/output/{PT_RUN}-narrow.nc"}
+POWERTRANSFORMER = {"Transformer (RegularWeather wind)": f"powertransformer/output/{PT_RUN}-narrow.nc",
+                    "Transformer (Hybrid wind)": f"powertransformer/output/{PT_HYBRID}-narrow.nc"}
 STYLE = {                                # label -> (colour, line style, marker); unlisted methods get grey
     "Hybrid": ("tab:blue", "-", "D"),
     "Power curve (Hybrid wind)": ("tab:blue", "--", "s"),
     "Power curve (RegularWeather wind)": ("black", "--", "x"),
     "Transformer (RegularWeather wind)": ("tab:red", "-", "^"),
+    "Transformer (Hybrid wind)": ("tab:red", "--", "v"),
 }
 
 
