@@ -31,7 +31,14 @@ cases whose farm-mean CERRA ws100 lies in SIDE_WS are used.
 Fourth, maps: for every cell within MAP_KM of a BE farm cell, the mean MAP_VAR change per wind
 sector of the farm-mean CERRA wind (a wake is a plume pointing where the wind blows), and a
 flow-aligned composite: each case rotated so that the wind blows along +x, offsets from the BE
-farm centroid binned at MAP_BIN_KM. The same SIDE_WS filter applies.
+farm centroid binned at MAP_BIN_KM. The same SIDE_WS filter applies. A difference fixed in place
+(the UK farms, the coast, a domain-wide pattern) does not turn with the wind, but in the composite
+it is smeared into rings around the centroid. So the sector maps and the composite are also shown
+as anomalies: each cell's all-direction mean change ("all" map) subtracted first. What is left
+turns with the wind: a wake is then a dipole, negative downstream and positive upstream.
+
+Cells within UK_KM of a UK farm cell are left out of the upstream/downstream split and the maps:
+the UK farms carry a power target too, and their own adjustment would pass for a BE wake.
 
 Prints every number; saves verification/biasring_<run>_<ref>.png, ..._sectors.png, ..._sides.png
 and ..._maps.png.
@@ -67,6 +74,8 @@ SIDE_COS = np.cos(np.radians(45.0))
 MAP_KM = 150.0                       # cells within this distance of a BE farm cell go on the maps
 MAP_BIN_KM = 5.0                     # grid spacing of the flow-aligned composite
 MAP_VAR = "ws100"
+UK_KM = 20.0                         # cells this close to a UK farm cell are left out of the sides and maps
+COMP_MIN_N = 0.2                     # composite bins with fewer cases than this fraction of the maximum are blanked
 
 SECTOR_VARS = ["u_1000", "v_1000", "ws100"]  # always read: the wind-direction split needs them
 ALL = list(dict.fromkeys(VARS + SECTOR_VARS + SIDE_VARS + [MAP_VAR]))
@@ -92,6 +101,7 @@ def score_block(args):
     im = ALL.index(MAP_VAR)
     map_s, map_n = np.zeros((len(SECTORS), mp.size)), np.zeros((len(SECTORS), mp.size))
     comp_s, comp_n = np.zeros((nbin, nbin)), np.zeros((nbin, nbin))
+    dirs = []
     cache = {}
     for init, path in files:
         cache = {t: a for t, a in cache.items() if t > init}
@@ -136,12 +146,20 @@ def score_block(args):
             map_s[sc, okm] += x[okm]
             map_n[sc, okm] += 1.0
             ex, ey = mu / sp, mv / sp
-            ix = np.floor((mx * ex + my * ey + MAP_KM) / MAP_BIN_KM).astype(int)     # along the flow
-            iy = np.floor((-mx * ey + my * ex + MAP_KM) / MAP_BIN_KM).astype(int)    # across, + = left
-            inb = okm & (ix >= 0) & (ix < nbin) & (iy >= 0) & (iy < nbin)
-            np.add.at(comp_s, (iy[inb], ix[inb]), x[inb])
-            np.add.at(comp_n, (iy[inb], ix[inb]), 1.0)
-    return sse, se, n, sec, side_s, side_n, map_s, map_n, comp_s, comp_n
+            dirs.append((ex, ey))
+            b, inb = comp_bin(mx, my, ex, ey, nbin)
+            inb &= okm
+            comp_s += np.bincount(b[inb], x[inb], nbin * nbin).reshape(nbin, nbin)
+            comp_n += np.bincount(b[inb], minlength=nbin * nbin).reshape(nbin, nbin)
+    return sse, se, n, sec, side_s, side_n, map_s, map_n, comp_s, comp_n, np.array(dirs).reshape(-1, 2)
+
+
+def comp_bin(mx, my, ex, ey, nbin):
+    """Flat composite bin (cross x along) of every map cell for a flow along (ex, ey), and whether it is inside."""
+    ix = np.floor((mx * ex + my * ey + MAP_KM) / MAP_BIN_KM).astype(int)     # along the flow
+    iy = np.floor((-mx * ey + my * ex + MAP_KM) / MAP_BIN_KM).astype(int)    # across, + = left
+    inb = (ix >= 0) & (ix < nbin) & (iy >= 0) & (iy < nbin)
+    return np.where(inb, iy * nbin + ix, 0), inb
 
 
 def main():
@@ -184,7 +202,11 @@ def main():
         print(f"  {nm:15s} {counts[g]:7d} cells")
     print(f"  {'UK farm cells':15s} {(~keep).sum():7d} cells (left out)\n")
 
-    near = np.nonzero((grp > 0) & (km <= SIDE_BANDS[-1]))[0]   # non-farm, non-UK cells near the BE farms
+    duk, _ = cKDTree(np.c_[lon[uk] * ck, lat[uk]]).query(np.c_[lon * ck, lat], k=1)
+    far_uk = duk * 111.195 > UK_KM
+    print(f"left out of the sides and maps: {(~far_uk & (km <= MAP_KM)).sum()} cells within {UK_KM:g} km "
+          f"of a UK farm cell\n")
+    near = np.nonzero((grp > 0) & (km <= SIDE_BANDS[-1]) & far_uk)[0]   # non-farm cells near the BE farms
     ox = (lon[near] - lon[be][nn[near]]) * ck * 111.195       # km east of the nearest BE farm cell
     oy = (lat[near] - lat[be][nn[near]]) * 111.195            # km north
     r = np.hypot(ox, oy)
@@ -194,7 +216,7 @@ def main():
     bands = [f"{SIDE_BANDS[i]:.0f}-{SIDE_BANDS[i + 1]:.0f} km" for i in range(nb)]
     side = (near, band, ox, oy, nb)
 
-    mp = np.nonzero(km <= MAP_KM)[0]                          # map cells, farm cells included
+    mp = np.nonzero((km <= MAP_KM) & far_uk)[0]               # map cells, BE farm cells included
     clon, clat = lon[be].mean(), lat[be].mean()               # BE farm centroid
     mx, my = (lon[mp] - clon) * ck * 111.195, (lat[mp] - clat) * 111.195
     nbin = int(round(2 * MAP_KM / MAP_BIN_KM))
@@ -208,10 +230,11 @@ def main():
             parts = pool.map(score_block, [([items[i] for i in b], k["cerra_power"], t2f, onehot, side, mapping)
                                            for b in blocks])
         sse, se, n, sec, ss, sn, ms, mn, cs, cn = (sum(p[i] for p in parts) for i in range(10))
+        dirs = np.concatenate([p[10] for p in parts])
         rmse, bias = np.sqrt(sse / n), se / n
         stats[label] = {"bias": bias, "rmse": rmse, "crmse": np.sqrt(np.maximum(rmse ** 2 - bias ** 2, 0)),
                         "sec": sec, "side": ss / np.where(sn > 0, sn, np.nan), "side_n": sn,
-                        "map_s": ms, "map_n": mn, "comp_s": cs, "comp_n": cn}
+                        "map_s": ms, "map_n": mn, "comp_s": cs, "comp_n": cn, "dirs": dirs}
 
     ki = [LEADS.index(h) for h in SHOW_LEADS]
     for name in VARS:
@@ -267,15 +290,26 @@ def main():
     dmap = mean(R["map_s"], R["map_n"]) - mean(Q["map_s"], Q["map_n"])                          # sector x cell
     dall = mean(R["map_s"].sum(0), R["map_n"].sum(0)) - mean(Q["map_s"].sum(0), Q["map_n"].sum(0))
     dcomp = mean(R["comp_s"], R["comp_n"]) - mean(Q["comp_s"], Q["comp_n"])                      # cross x along
+    amap = dmap - dall                                        # what turns with the wind
+    fix_s, fix_n, ok_all = np.zeros(nbin * nbin), np.zeros(nbin * nbin), np.isfinite(dall)
+    for ex, ey in Q["dirs"]:                                  # the fixed part, binned exactly as the cases were
+        b, inb = comp_bin(mx, my, ex, ey, nbin)
+        inb &= ok_all
+        fix_s += np.bincount(b[inb], dall[inb], nbin * nbin)
+        fix_n += np.bincount(b[inb], minlength=nbin * nbin)
+    acomp = dcomp - mean(fix_s, fix_n).reshape(nbin, nbin)
+    sparse = Q["comp_n"] < COMP_MIN_N * Q["comp_n"].max()
     centres = -MAP_KM + MAP_BIN_KM * (np.arange(nbin) + 0.5)
     ax_, cr_ = np.meshgrid(centres, centres)
     core = np.abs(cr_) <= 10
     print("=" * 96)
-    print(f"Flow-aligned composite of {MAP_VAR}, {rl} minus {ql} (wind blowing along +x, |cross| <= 10 km):")
+    print(f"Flow-aligned composite of {MAP_VAR}, {rl} minus {ql} (wind blowing along +x, |cross| <= 10 km, "
+          f"{len(Q['dirs'])} cases):")
+    print(f"  {'along':>18s} {'change':>8s} {'anomaly':>8s}")
     for lo, hi in ((-100, -50), (-50, -10), (-10, 10), (10, 50), (50, 100)):
         m = core & (ax_ >= lo) & (ax_ < hi)
-        print(f"  along {lo:+5d} .. {hi:+5d} km: {np.nanmean(dcomp[m]):8.4f}")
-    print("  a wake: negative downstream (+x), about zero upstream (-x)\n")
+        print(f"  {lo:+5d} .. {hi:+5d} km: {np.nanmean(dcomp[m]):8.4f} {np.nanmean(acomp[m]):8.4f}")
+    print("  a wake: change negative downstream (+x), ~0 upstream; anomaly negative downstream, positive upstream\n")
 
     if SAVE_DATA:
         d = HERE / "data"
@@ -295,12 +329,12 @@ def main():
             d / f"biasring_{tag}_sides.csv", index=False, float_format="%.6g")
         kind = np.where(np.isin(mp, be), "BE farm", np.where(np.isin(mp, uk), "UK farm", ""))
         rows = [pd.DataFrame({"lat": lat[mp], "lon": lon[mp], "farm": kind, "sector": nm, "d_bias": vals,
-                              "n": cnt_})
-                for nm, vals, cnt_ in [(SECTORS[i], dmap[i], Q["map_n"][i]) for i in range(len(SECTORS))]
-                + [("all", dall, Q["map_n"].sum(0))]]
+                              "d_anom": anom, "n": cnt_})
+                for nm, vals, anom, cnt_ in [(SECTORS[i], dmap[i], amap[i], Q["map_n"][i]) for i in range(len(SECTORS))]
+                + [("all", dall, np.zeros_like(dall), Q["map_n"].sum(0))]]
         pd.concat(rows).to_csv(d / f"biasring_{tag}_map.csv", index=False, float_format="%.6g")
         pd.DataFrame({"along_km": ax_.ravel(), "cross_km": cr_.ravel(), "d_bias": dcomp.ravel(),
-                      "n": Q["comp_n"].ravel()}).to_csv(d / f"biasring_{tag}_composite.csv", index=False,
+                      "d_anom": acomp.ravel(), "n": Q["comp_n"].ravel()}).to_csv(d / f"biasring_{tag}_composite.csv", index=False,
                                                         float_format="%.6g")
         print(f"saved data: {d.relative_to(ROOT)}/biasring_{tag}{{,_sectors,_sides,_map,_composite}}.csv")
 
@@ -334,30 +368,31 @@ def main():
     fig3.savefig(out3, dpi=150)
     print(f"saved {out3.relative_to(ROOT)}")
 
-    lim = np.nanpercentile(np.abs(dmap), 98)
+    lim = np.nanpercentile(np.abs(amap), 98)
     layout = [["NW", "N", "NE"], ["W", "all", "E"], ["SW", "S", "SE"]]
     fig4, axs4 = plt.subplots(3, 4, figsize=(17, 12), layout="constrained",
                               gridspec_kw={"width_ratios": [1, 1, 1, 1.25]})
     for r_, row in enumerate(layout):
         for c_, nm in enumerate(row):
             ax = axs4[r_, c_]
-            vals = dall if nm == "all" else dmap[SECTORS.index(nm)]
+            vals = dall if nm == "all" else amap[SECTORS.index(nm)]
             sc_ = ax.scatter(lon[mp], lat[mp], c=vals, s=6, cmap="RdBu_r", vmin=-lim, vmax=lim, marker="s")
             ax.scatter(lon[be], lat[be], s=6, facecolors="none", edgecolors="k", lw=0.6, marker="s")
-            ax.set_title("all directions" if nm == "all" else f"wind from {nm}", fontsize=10)
+            ax.set_title("all directions (subtracted)" if nm == "all" else f"wind from {nm}, anomaly", fontsize=10)
             ax.set_aspect(1 / ck)
     fig4.colorbar(sc_, ax=axs4[:, :3], shrink=0.6, label=f"{MAP_VAR} bias {rl} - {ql}")
     gs = axs4[0, 3].get_gridspec()
     for a in axs4[:, 3]:
         a.remove()
     axc = fig4.add_subplot(gs[:, 3])
-    cl = np.nanpercentile(np.abs(dcomp), 98)
-    imc = axc.pcolormesh(centres, centres, dcomp, cmap="RdBu_r", vmin=-cl, vmax=cl, shading="nearest")
+    show = np.where(sparse, np.nan, acomp)
+    cl = np.nanpercentile(np.abs(show), 98)
+    imc = axc.pcolormesh(centres, centres, show, cmap="RdBu_r", vmin=-cl, vmax=cl, shading="nearest")
     axc.set_aspect(1)
     axc.axhline(0, color="0.5", lw=0.5)
     axc.axvline(0, color="0.5", lw=0.5)
     axc.set(xlabel="km along the flow (wind blows to +x)", ylabel="km across the flow (+ = left)",
-            title="flow-aligned composite, farm centroid at 0")
+            title="flow-aligned anomaly composite, farm centroid at 0")
     fig4.colorbar(imc, ax=axc, shrink=0.5, label=f"{MAP_VAR} bias {rl} - {ql}")
     out4 = HERE / f"biasring_{rl}_{ql}_maps.png".replace("/", "-")
     fig4.savefig(out4, dpi=130)
