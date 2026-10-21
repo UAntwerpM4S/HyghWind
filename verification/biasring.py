@@ -28,7 +28,13 @@ the direction the wind blows TO, upstream within 45 deg of the opposite, lateral
 lowers the wind downstream and hardly upstream; a general local adjustment would not care. Only
 cases whose farm-mean CERRA ws100 lies in SIDE_WS are used.
 
-Prints every number; saves verification/biasring_<run>_<ref>.png, ..._sectors.png and ..._sides.png.
+Fourth, maps: for every cell within MAP_KM of a BE farm cell, the mean MAP_VAR change per wind
+sector of the farm-mean CERRA wind (a wake is a plume pointing where the wind blows), and a
+flow-aligned composite: each case rotated so that the wind blows along +x, offsets from the BE
+farm centroid binned at MAP_BIN_KM. The same SIDE_WS filter applies.
+
+Prints every number; saves verification/biasring_<run>_<ref>.png, ..._sectors.png, ..._sides.png
+and ..._maps.png.
 """
 
 import sys
@@ -58,9 +64,12 @@ SIDE_VARS = ["ws100", "ws10"]
 SIDE_WS = (0.0, np.inf)              # m/s: only cases with the farm-mean CERRA ws100 in this range, e.g. (4, 12)
 SIDES = ["downstream", "lateral", "upstream"]
 SIDE_COS = np.cos(np.radians(45.0))
+MAP_KM = 150.0                       # cells within this distance of a BE farm cell go on the maps
+MAP_BIN_KM = 5.0                     # grid spacing of the flow-aligned composite
+MAP_VAR = "ws100"
 
 SECTOR_VARS = ["u_1000", "v_1000", "ws100"]  # always read: the wind-direction split needs them
-ALL = list(dict.fromkeys(VARS + SECTOR_VARS + SIDE_VARS))
+ALL = list(dict.fromkeys(VARS + SECTOR_VARS + SIDE_VARS + [MAP_VAR]))
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -69,7 +78,7 @@ import paths  # noqa: E402
 
 
 def score_block(args):
-    files, truth_path, t2f, onehot, (near, band, ox, oy, nb) = args
+    files, truth_path, t2f, onehot, (near, band, ox, oy, nb), (mp, mx, my, nbin) = args
     truth = open_dataset(truth_path)
     d2i = {pd.Timestamp(d): i for i, d in enumerate(truth.dates)}
     vidx = [truth.name_to_index[v] for v in ALL]
@@ -80,6 +89,9 @@ def score_block(args):
     iu, iv, iw = ALL.index("u_1000"), ALL.index("v_1000"), ALL.index("ws100")
     isv = [ALL.index(v) for v in SIDE_VARS]
     side_s, side_n = np.zeros((len(SIDE_VARS), nb * 3)), np.zeros((len(SIDE_VARS), nb * 3))
+    im = ALL.index(MAP_VAR)
+    map_s, map_n = np.zeros((len(SECTORS), mp.size)), np.zeros((len(SECTORS), mp.size))
+    comp_s, comp_n = np.zeros((nbin, nbin)), np.zeros((nbin, nbin))
     cache = {}
     for init, path in files:
         cache = {t: a for t, a in cache.items() if t > init}
@@ -118,7 +130,18 @@ def score_block(args):
                 okx = np.isfinite(x)
                 np.add.at(side_s[j], key[okx], x[okx])
                 np.add.at(side_n[j], key[okx], 1.0)
-    return sse, se, n, sec, side_s, side_n
+            x = d[im, mp]
+            okm = np.isfinite(x)
+            sc = int(((np.degrees(np.arctan2(-mu, -mv)) + 360.0) % 360.0 + 22.5) // 45) % len(SECTORS)
+            map_s[sc, okm] += x[okm]
+            map_n[sc, okm] += 1.0
+            ex, ey = mu / sp, mv / sp
+            ix = np.floor((mx * ex + my * ey + MAP_KM) / MAP_BIN_KM).astype(int)     # along the flow
+            iy = np.floor((-mx * ey + my * ex + MAP_KM) / MAP_BIN_KM).astype(int)    # across, + = left
+            inb = okm & (ix >= 0) & (ix < nbin) & (iy >= 0) & (iy < nbin)
+            np.add.at(comp_s, (iy[inb], ix[inb]), x[inb])
+            np.add.at(comp_n, (iy[inb], ix[inb]), 1.0)
+    return sse, se, n, sec, side_s, side_n, map_s, map_n, comp_s, comp_n
 
 
 def main():
@@ -171,16 +194,24 @@ def main():
     bands = [f"{SIDE_BANDS[i]:.0f}-{SIDE_BANDS[i + 1]:.0f} km" for i in range(nb)]
     side = (near, band, ox, oy, nb)
 
+    mp = np.nonzero(km <= MAP_KM)[0]                          # map cells, farm cells included
+    clon, clat = lon[be].mean(), lat[be].mean()               # BE farm centroid
+    mx, my = (lon[mp] - clon) * ck * 111.195, (lat[mp] - clat) * 111.195
+    nbin = int(round(2 * MAP_KM / MAP_BIN_KM))
+    mapping = (mp, mx, my, nbin)
+
     stats = {}
     for label, files in ((rl, rf), (ql, qf)):
         items = sorted((pd.to_datetime(nm[9:23], format="%Y%m%d%H%M%S"), files[nm]) for nm in names_common)
         blocks = [b for b in np.array_split(np.arange(len(items)), N_WORKERS * 4) if b.size]
         with Pool(N_WORKERS) as pool:
-            parts = pool.map(score_block, [([items[i] for i in b], k["cerra_power"], t2f, onehot, side) for b in blocks])
-        sse, se, n, sec, ss, sn = (sum(p[i] for p in parts) for i in range(6))
+            parts = pool.map(score_block, [([items[i] for i in b], k["cerra_power"], t2f, onehot, side, mapping)
+                                           for b in blocks])
+        sse, se, n, sec, ss, sn, ms, mn, cs, cn = (sum(p[i] for p in parts) for i in range(10))
         rmse, bias = np.sqrt(sse / n), se / n
         stats[label] = {"bias": bias, "rmse": rmse, "crmse": np.sqrt(np.maximum(rmse ** 2 - bias ** 2, 0)),
-                        "sec": sec, "side": ss / np.where(sn > 0, sn, np.nan), "side_n": sn}
+                        "sec": sec, "side": ss / np.where(sn > 0, sn, np.nan), "side_n": sn,
+                        "map_s": ms, "map_n": mn, "comp_s": cs, "comp_n": cn}
 
     ki = [LEADS.index(h) for h in SHOW_LEADS]
     for name in VARS:
@@ -230,6 +261,22 @@ def main():
                   + f"   {sd[j, b, 0] - sd[j, b, 2]:9.4f}   ({int(sn[j, b, 0])}/{int(sn[j, b, 1])}/{int(sn[j, b, 2])})")
     print("  a wake: downstream clearly more negative than upstream, the gap shrinking with distance\n")
 
+    def mean(sum_, n_):
+        return sum_ / np.where(n_ > 0, n_, np.nan)
+    R, Q = stats[rl], stats[ql]
+    dmap = mean(R["map_s"], R["map_n"]) - mean(Q["map_s"], Q["map_n"])                          # sector x cell
+    dall = mean(R["map_s"].sum(0), R["map_n"].sum(0)) - mean(Q["map_s"].sum(0), Q["map_n"].sum(0))
+    dcomp = mean(R["comp_s"], R["comp_n"]) - mean(Q["comp_s"], Q["comp_n"])                      # cross x along
+    centres = -MAP_KM + MAP_BIN_KM * (np.arange(nbin) + 0.5)
+    ax_, cr_ = np.meshgrid(centres, centres)
+    core = np.abs(cr_) <= 10
+    print("=" * 96)
+    print(f"Flow-aligned composite of {MAP_VAR}, {rl} minus {ql} (wind blowing along +x, |cross| <= 10 km):")
+    for lo, hi in ((-100, -50), (-50, -10), (-10, 10), (10, 50), (50, 100)):
+        m = core & (ax_ >= lo) & (ax_ < hi)
+        print(f"  along {lo:+5d} .. {hi:+5d} km: {np.nanmean(dcomp[m]):8.4f}")
+    print("  a wake: negative downstream (+x), about zero upstream (-x)\n")
+
     if SAVE_DATA:
         d = HERE / "data"
         d.mkdir(exist_ok=True)
@@ -246,7 +293,16 @@ def main():
                        "cell_cases": int(sn[j, b, i])}
                       for j, name in enumerate(SIDE_VARS) for b in range(nb) for i in range(3)]).to_csv(
             d / f"biasring_{tag}_sides.csv", index=False, float_format="%.6g")
-        print(f"saved data: {d.relative_to(ROOT)}/biasring_{tag}{{,_sectors,_sides}}.csv")
+        kind = np.where(np.isin(mp, be), "BE farm", np.where(np.isin(mp, uk), "UK farm", ""))
+        rows = [pd.DataFrame({"lat": lat[mp], "lon": lon[mp], "farm": kind, "sector": nm, "d_bias": vals,
+                              "n": cnt_})
+                for nm, vals, cnt_ in [(SECTORS[i], dmap[i], Q["map_n"][i]) for i in range(len(SECTORS))]
+                + [("all", dall, Q["map_n"].sum(0))]]
+        pd.concat(rows).to_csv(d / f"biasring_{tag}_map.csv", index=False, float_format="%.6g")
+        pd.DataFrame({"along_km": ax_.ravel(), "cross_km": cr_.ravel(), "d_bias": dcomp.ravel(),
+                      "n": Q["comp_n"].ravel()}).to_csv(d / f"biasring_{tag}_composite.csv", index=False,
+                                                        float_format="%.6g")
+        print(f"saved data: {d.relative_to(ROOT)}/biasring_{tag}{{,_sectors,_sides,_map,_composite}}.csv")
 
     fig2, ax2 = plt.subplots(figsize=(8, 4.2), layout="constrained")
     x = np.arange(len(SECTORS))
@@ -277,6 +333,35 @@ def main():
     out3 = HERE / f"biasring_{rl}_{ql}_sides.png".replace("/", "-")
     fig3.savefig(out3, dpi=150)
     print(f"saved {out3.relative_to(ROOT)}")
+
+    lim = np.nanpercentile(np.abs(dmap), 98)
+    layout = [["NW", "N", "NE"], ["W", "all", "E"], ["SW", "S", "SE"]]
+    fig4, axs4 = plt.subplots(3, 4, figsize=(17, 12), layout="constrained",
+                              gridspec_kw={"width_ratios": [1, 1, 1, 1.25]})
+    for r_, row in enumerate(layout):
+        for c_, nm in enumerate(row):
+            ax = axs4[r_, c_]
+            vals = dall if nm == "all" else dmap[SECTORS.index(nm)]
+            sc_ = ax.scatter(lon[mp], lat[mp], c=vals, s=6, cmap="RdBu_r", vmin=-lim, vmax=lim, marker="s")
+            ax.scatter(lon[be], lat[be], s=6, facecolors="none", edgecolors="k", lw=0.6, marker="s")
+            ax.set_title("all directions" if nm == "all" else f"wind from {nm}", fontsize=10)
+            ax.set_aspect(1 / ck)
+    fig4.colorbar(sc_, ax=axs4[:, :3], shrink=0.6, label=f"{MAP_VAR} bias {rl} - {ql}")
+    gs = axs4[0, 3].get_gridspec()
+    for a in axs4[:, 3]:
+        a.remove()
+    axc = fig4.add_subplot(gs[:, 3])
+    cl = np.nanpercentile(np.abs(dcomp), 98)
+    imc = axc.pcolormesh(centres, centres, dcomp, cmap="RdBu_r", vmin=-cl, vmax=cl, shading="nearest")
+    axc.set_aspect(1)
+    axc.axhline(0, color="0.5", lw=0.5)
+    axc.axvline(0, color="0.5", lw=0.5)
+    axc.set(xlabel="km along the flow (wind blows to +x)", ylabel="km across the flow (+ = left)",
+            title="flow-aligned composite, farm centroid at 0")
+    fig4.colorbar(imc, ax=axc, shrink=0.5, label=f"{MAP_VAR} bias {rl} - {ql}")
+    out4 = HERE / f"biasring_{rl}_{ql}_maps.png".replace("/", "-")
+    fig4.savefig(out4, dpi=130)
+    print(f"saved {out4.relative_to(ROOT)}")
 
     ncol = min(3, len(VARS))
     nrow = -(-len(VARS) // ncol)

@@ -13,13 +13,14 @@ ROOT = Path(__file__).resolve().parent
 
 
 def load():
-    """The `external` inputs of paths.yaml (after paths.local.yaml), with ${root} filled in."""
     cfg = yaml.safe_load((ROOT / "paths.yaml").read_text())
     local = ROOT / "paths.local.yaml"
     if local.exists():
         cfg.update(yaml.safe_load(local.read_text()) or {})
-    root = str(cfg.get("root", ROOT))
-    return {k: Path(str(v).replace("${root}", root)) for k, v in cfg.get("external", {}).items()}
+    bad = [k for k, v in cfg.items() if not isinstance(v, str)]
+    if bad:
+        raise SystemExit(f"paths.yaml must be flat `key: path` lines; nested entries: {bad}")
+    return {k: Path(v) for k, v in cfg.items()}
 
 
 def locations():
