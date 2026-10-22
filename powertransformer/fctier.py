@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Throwaway check: the power transformer trained on RegularWeather's out-of-sample FORECAST wind.
 
-    python powertransformer/fctier.py
+    python powertransformer/fctier.py              # INPUT = "forecast"
+    python powertransformer/fctier.py cerra        # control: CERRA analysis wind, same inits and splits
 
-Is HyghWind's gain the integration, or training on forecasts? The test year is split by init
+Is HyghWind's gain the integration, or training on forecasts? With "cerra" the same model is
+trained on CERRA wind at exactly the same valid times, so only the input differs. The test year is split by init
 (whole 36 h window inside a split): train on the forecasts of SPLITS["train"], early-stop on
 "val", score on "test". The weather model never saw any of it. Target: the dataset's end-labelled
 cell capacity factor, as for the CERRA-trained transformer. Same narrow model and loop as train.py.
@@ -49,6 +51,8 @@ META = ["init", "lead_h", "valid_time", "paired", "obs_MW", "fleet_ws100", "regi
 
 
 def main():
+    INPUT = sys.argv[1] if len(sys.argv) > 1 else "forecast"
+    assert INPUT in ("forecast", "cerra"), INPUT
     model_cfg, seed = VARIANTS[VARIANT]
     random.seed(seed); np.random.seed(seed); torch.manual_seed(seed); torch.cuda.manual_seed_all(seed)
     geo = xr.open_dataset(CELLS)
@@ -63,24 +67,29 @@ def main():
         flat, flon = np.asarray(f.latitude.values, float), to_180(f.longitude.values)
     dist, fcells = cKDTree(np.c_[flon, flat]).query(np.c_[to_180(geo["cell_lon"].values), geo["cell_lat"].values], k=1)
     assert dist.max() < 1e-4, "cells not on the forecast grid"
+    z = zarr.open(str(paths.locations()["cerra_power"]), mode="r")
+    names = list(z.attrs["variables"])
+    dates = pd.DatetimeIndex(z["dates"][:])
+    t0 = dates.get_loc(inits[0])
+    series = z["data"].get_orthogonal_selection(
+        (slice(t0, len(dates)), [names.index(v) for v in WIND + ["capacityfactor"]], 0, geo["grid_index"].values))
+    valid = (inits.values[:, None] + (leads.astype("int64") * 3_600_000_000_000).astype("timedelta64[ns]")).ravel()
+    rows = dates.get_indexer(valid).reshape(len(inits), len(leads))
+    win = np.where((rows >= 0)[..., None, None], series[np.maximum(rows - t0, 0)], np.nan)   # (init, lead, var, cell)
+    y = win[:, :, -1].astype(np.float32)
+    y[:, leads == 0, :] = np.nan
     print(f"{label}: {len(files)} forecasts, reading wind at {len(fcells)} cells ...", flush=True)
     with Pool(N_WORKERS) as pool:
         wind = np.stack(pool.map(read_wind, [(p, t, fcells, WIND, leads) for p, t in zip(files, inits)]))
-
-    z = zarr.open(str(paths.locations()["cerra_power"]), mode="r")
-    dates = pd.DatetimeIndex(z["dates"][:])
-    t0 = dates.get_loc(inits[0])
-    cf = z["data"].get_orthogonal_selection(
-        (slice(t0, len(dates)), list(z.attrs["variables"]).index("capacityfactor"), 0, geo["grid_index"].values))
-    valid = (inits.values[:, None] + (leads.astype("int64") * 3_600_000_000_000).astype("timedelta64[ns]")).ravel()
-    rows = dates.get_indexer(valid).reshape(len(inits), len(leads))
-    y = np.where((rows >= 0)[..., None], cf[np.maximum(rows - t0, 0)], np.nan).astype(np.float32)   # (init, lead, cell)
-    y[:, leads == 0, :] = np.nan
 
     lo, hi = inits, inits + pd.Timedelta(hours=int(leads[-1]))
     split = np.full(inits.size, "unused", dtype="<U6")
     for s, (a, b) in SPLITS.items():
         split[(lo >= pd.Timestamp(a)) & (hi <= pd.Timestamp(b))] = s
+    if INPUT == "cerra":                                 # train/val on CERRA wind, test on the forecasts
+        fit = np.isin(split, ["train", "val"])
+        wind[fit] = win[fit][:, :, :-1].transpose(0, 1, 3, 2)
+        print(f"train/val inits use CERRA analysis wind; test inits use {label} forecast wind")
     tr = split == "train"
     stats = {}
     for v in STANDARDIZE:
@@ -120,7 +129,7 @@ def main():
     keep = leads > 0
     total = np.clip(pred.reshape(N, C, L).transpose(0, 2, 1), 0, 1)[:, keep] @ cap_cell
     mine = pd.DataFrame({"init": np.repeat(inits[te], keep.sum()), "lead_h": np.tile(leads[keep], N),
-                         "Transformer (forecast-trained)": total.ravel()})
+                         f"Transformer ({INPUT}-trained, 6 months)": total.ravel()})
 
     cases = pd.read_csv(CASES, parse_dates=["init"])
     df = cases.merge(mine, on=["init", "lead_h"])
