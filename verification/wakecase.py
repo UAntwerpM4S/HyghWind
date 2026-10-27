@@ -4,6 +4,12 @@
     python verification/wakecase.py                          # SECTOR / N_CASES below
     python verification/wakecase.py SE 20                    # 20 cases with CERRA wind from SE at the farms
     python verification/wakecase.py "2022-02-17 00:00" 24    # one init (and lead), e.g. the paper's case
+    python verification/wakecase.py ALL                      # 8 sector maps over the whole test year
+
+ALL: every test-year forecast of both runs, every lead in ALL_LEADS, is put in the sector of the
+farm-mean CERRA 1000 hPa wind at its valid time (with farm-mean CERRA ws100 in ALL_WS_RANGE); the
+eight panels show the mean HyghWind - RegularWeather ws100 per sector, the centre panel all
+directions, all on one colour scale. The arrow shows where the wind blows to.
 
 Two modes. With a sector, N cases are drawn from PERIOD whose valid time (init + LEAD) has the CERRA
 1000 hPa wind at the BE farm cells (mean over the cells) from that 45-degree sector and with a
@@ -31,7 +37,7 @@ import xarray as xr
 import zarr
 from scipy.spatial import cKDTree
 
-SECTOR = "SE"                                          # wind FROM, one of SECTORS; None = use INIT
+SECTOR = "SE"                                          # wind FROM, one of SECTORS; "ALL" = 8 sector maps; None = INIT
 N_CASES = 20
 INIT = "2022-02-17 00:00"                              # used when SECTOR is None
 LEAD = 24                                              # h, a multiple of 3 up to 36
@@ -44,6 +50,9 @@ VARS = ["ws100", "ws10"]
 BOX = (2.2, 4.0, 51.0, 52.2)                           # lon min, lon max, lat min, lat max
 DIFF_LIM = None                                        # m/s colour limit of the difference; None = auto
 GPU = 0
+ALL_LEADS = list(range(3, 37, 3))                      # ALL: leads pooled
+ALL_WS_RANGE = (0.0, np.inf)                           # ALL: farm-mean CERRA ws100 filter, e.g. (6, 10)
+N_WORKERS = 8
 
 SECTORS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 
@@ -102,6 +111,91 @@ def forecast_file(run, ckpt, init, tmp, k):
     return out
 
 
+def read_ws100(job):
+    path, init, t2f = job
+    with xr.open_dataset(path) as ds:
+        return init, pd.DatetimeIndex(ds.time.values), ds["ws100"].values[:, t2f].astype(np.float64)
+
+
+def all_sectors(z, names, dates, lon, lat, be, be_t, box, in_box, coslat):
+    ckpts = {}
+    for label, run in RUNS.items():
+        epochs = forecast.finetune_checkpoints(run)
+        ckpts[label] = epochs[max(epochs)]
+    found = {lab: {p.name: p for p in forecast.output_dir(c, "test").glob("forecast_*.nc")} for lab, c in ckpts.items()}
+    common = sorted(set.intersection(*(set(f) for f in found.values())))
+    inits = [pd.to_datetime(n[9:23], format="%Y%m%d%H%M%S") for n in common]
+    print(f"{len(common)} test-year inits common to {', '.join(RUNS)}; leads {ALL_LEADS[0]}..{ALL_LEADS[-1]} h")
+
+    a = dates.get_loc(inits[0])
+    b = min(dates.searchsorted(inits[-1] + pd.Timedelta(hours=max(ALL_LEADS))) + 1, len(dates))
+    x = z["data"].get_orthogonal_selection(
+        (slice(a, b), [names.index(v) for v in ("u_1000", "v_1000", "ws100")], 0, be)).mean(-1)
+    sec, _ = sector_of(x[:, 0], x[:, 1])
+    use = (x[:, 2] >= ALL_WS_RANGE[0]) & (x[:, 2] < ALL_WS_RANGE[1])
+    d2i = {d: i for i, d in enumerate(dates[a:b])}
+
+    with xr.open_dataset(found[list(RUNS)[0]][common[0]]) as ds:
+        flat, flon = np.asarray(ds.latitude.values, float), to_180(ds.longitude.values)
+    _, t2f = cKDTree(np.c_[flon, flat]).query(np.c_[lon[box], lat[box]], k=1)
+
+    S = len(SECTORS)
+    sums = {lab: np.zeros((S, box.size)) for lab in RUNS}
+    cnt = {lab: np.zeros(S) for lab in RUNS}
+    from multiprocessing import Pool
+    for label in RUNS:
+        jobs = [(found[label][n], t, t2f) for n, t in zip(common, inits)]
+        with Pool(N_WORKERS) as pool:
+            for k_, (init, times, ws) in enumerate(pool.imap(read_ws100, jobs, chunksize=8)):
+                for j, vt in enumerate(times):
+                    if (vt - init) / pd.Timedelta(hours=1) not in ALL_LEADS or vt not in d2i:
+                        continue
+                    i = d2i[vt]
+                    if use[i] and np.isfinite(ws[j]).all():
+                        sums[label][sec[i]] += ws[j]
+                        cnt[label][sec[i]] += 1
+                if (k_ + 1) % 500 == 0:
+                    print(f"  {label}: {k_ + 1}/{len(jobs)} forecasts", flush=True)
+    rw, hw = list(RUNS)
+    assert np.array_equal(cnt[rw], cnt[hw]), "unpaired cases"
+    n = cnt[rw]
+    diff = sums[hw] / n[:, None] - sums[rw] / n[:, None]
+    dall = sums[hw].sum(0) / n.sum() - sums[rw].sum(0) / n.sum()
+
+    print(f"\n{hw} - {rw}, ws100 (m/s), farm-mean CERRA ws100 in [{ALL_WS_RANGE[0]:g}, {ALL_WS_RANGE[1]:g})")
+    print(f"{'from':>5s} {'cases':>7s} {'share':>6s} {'farm cells':>11s} {'whole box':>10s}")
+    for s in range(S):
+        print(f"{SECTORS[s]:>5s} {int(n[s]):7d} {n[s] / n.sum():6.1%} {diff[s, in_box].mean():11.3f} {diff[s].mean():10.3f}")
+    print(f"{'all':>5s} {int(n.sum()):7d} {'':6s} {dall[in_box].mean():11.3f} {dall.mean():10.3f}")
+
+    lim = DIFF_LIM or np.nanpercentile(np.abs(diff), 99)
+    layout = [["NW", "N", "NE"], ["W", "all", "E"], ["SW", "S", "SE"]]
+    fig, axs = plt.subplots(3, 3, figsize=(11, 11), layout="constrained")
+    for r, row in enumerate(layout):
+        for c, nm in enumerate(row):
+            ax = axs[r, c]
+            vals = dall if nm == "all" else diff[SECTORS.index(nm)]
+            im = ax.tricontourf(lon[box], lat[box], vals, levels=np.linspace(-lim, lim, 21), cmap="RdBu_r", extend="both")
+            ax.scatter(be_t.longitude, be_t.latitude, s=1, c="k", lw=0)
+            ax.scatter(lon[be], lat[be], s=30, marker="s", facecolors="none", edgecolors="k", lw=0.5)
+            ax.set(xlim=BOX[:2], ylim=BOX[2:], aspect=1 / coslat)
+            if nm == "all":
+                ax.set_title(f"all directions ({int(n.sum())} cases); farms {vals[in_box].mean():+.2f}", fontsize=9)
+            else:
+                s = SECTORS.index(nm)
+                ax.set_title(f"from {nm} ({int(n[s])} cases, {n[s] / n.sum():.0%}); farms {vals[in_box].mean():+.2f}",
+                             fontsize=9)
+                to = np.radians(45 * s + 180)                  # direction the wind blows to
+                ax.annotate("", xy=(0.88 + 0.08 * np.sin(to), 0.88 + 0.08 * np.cos(to)),
+                            xytext=(0.88 - 0.08 * np.sin(to), 0.88 - 0.08 * np.cos(to)),
+                            xycoords="axes fraction", arrowprops=dict(arrowstyle="->", lw=1.5))
+    fig.colorbar(im, ax=axs, shrink=0.6, label=f"ws100, {hw} $-$ {rw} (m/s)")
+    fig.suptitle(f"Test year, leads +{ALL_LEADS[0]}..+{ALL_LEADS[-1]} h, by CERRA wind direction at the BE farms")
+    out = HERE / "wakecase_ALL_sectors.png"
+    fig.savefig(out, dpi=150)
+    print(f"\nsaved {out.relative_to(ROOT)}")
+
+
 def main():
     arg = sys.argv[1] if len(sys.argv) > 1 else (SECTOR or INIT)
     k = paths.locations()
@@ -118,6 +212,8 @@ def main():
     box = np.nonzero((lon >= BOX[0]) & (lon <= BOX[1]) & (lat >= BOX[2]) & (lat <= BOX[3]))[0]
     in_box = np.searchsorted(box, be)                       # farm cells within the box arrays
 
+    if arg.upper() == "ALL":
+        return all_sectors(z, names, dates, lon, lat, be, be_t, box, in_box, coslat)
     if arg in SECTORS:
         n = int(sys.argv[2]) if len(sys.argv) > 2 else N_CASES
         inits = draw(z, names, dates, be, arg, n)
