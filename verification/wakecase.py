@@ -5,6 +5,11 @@
     python verification/wakecase.py SE 20                    # 20 cases with CERRA wind from SE at the farms
     python verification/wakecase.py "2022-02-17 00:00" 24    # one init (and lead), e.g. the paper's case
     python verification/wakecase.py ALL                      # 8 sector maps over the whole test year
+    python verification/wakecase.py SPEED                    # the difference binned by CERRA wind speed
+
+SPEED: the same test-year cases as ALL, binned by farm-mean CERRA ws100 (SPEED_EDGES) and sector. If
+the power loss pulls the wind (push ~ P'(u)), the farm-cell difference vanishes below cut-in and above
+rated; a bias that stays above rated is something else. A case is one (init, lead): they overlap.
 
 ALL: every test-year forecast of both runs, every lead in ALL_LEADS, is put in the sector of the
 farm-mean CERRA 1000 hPa wind at its valid time (with farm-mean CERRA ws100 in ALL_WS_RANGE); the
@@ -37,7 +42,7 @@ import xarray as xr
 import zarr
 from scipy.spatial import cKDTree
 
-SECTOR = "SE"                                          # wind FROM, one of SECTORS; "ALL" = 8 sector maps; None = INIT
+SECTOR = "SE"                                          # wind FROM, one of SECTORS; "ALL" = 8 sector maps; "SPEED"; None = INIT
 N_CASES = 20
 INIT = "2022-02-17 00:00"                              # used when SECTOR is None
 LEAD = 24                                              # h, a multiple of 3 up to 36
@@ -53,6 +58,8 @@ GPU = 0
 ALL_LEADS = list(range(3, 37, 3))                      # ALL: leads pooled
 ALL_WS_RANGE = (0.0, np.inf)                           # ALL: farm-mean CERRA ws100 filter, e.g. (6, 10)
 N_WORKERS = 8
+SPEED_EDGES = list(range(0, 21)) + [np.inf]            # SPEED: m/s bins of farm-mean CERRA ws100
+SPEED_MIN_N = 100                                      # SPEED: fewer cases -> not drawn, blank in the sector table
 
 SECTORS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 
@@ -117,7 +124,8 @@ def read_ws100(job):
         return init, pd.DatetimeIndex(ds.time.values), ds["ws100"].values[:, t2f].astype(np.float64)
 
 
-def all_sectors(z, names, dates, lon, lat, be, be_t, box, in_box, coslat):
+def test_cases(z, names, dates, lon, lat, be, box):
+    """Test-year forecasts common to RUNS, farm-mean CERRA (u_1000, v_1000, ws100) per date, grid map."""
     ckpts = {}
     for label, run in RUNS.items():
         epochs = forecast.finetune_checkpoints(run)
@@ -131,31 +139,104 @@ def all_sectors(z, names, dates, lon, lat, be, be_t, box, in_box, coslat):
     b = min(dates.searchsorted(inits[-1] + pd.Timedelta(hours=max(ALL_LEADS))) + 1, len(dates))
     x = z["data"].get_orthogonal_selection(
         (slice(a, b), [names.index(v) for v in ("u_1000", "v_1000", "ws100")], 0, be)).mean(-1)
-    sec, _ = sector_of(x[:, 0], x[:, 1])
-    use = (x[:, 2] >= ALL_WS_RANGE[0]) & (x[:, 2] < ALL_WS_RANGE[1])
     d2i = {d: i for i, d in enumerate(dates[a:b])}
 
     with xr.open_dataset(found[list(RUNS)[0]][common[0]]) as ds:
         flat, flon = np.asarray(ds.latitude.values, float), to_180(ds.longitude.values)
     _, t2f = cKDTree(np.c_[flon, flat]).query(np.c_[lon[box], lat[box]], k=1)
+    return found, common, inits, x, d2i, t2f
+
+
+def iter_cases(label, found, common, inits, d2i, t2f):
+    """(index into x of the valid time, ws100 on the box) for every finite case at the ALL_LEADS."""
+    from multiprocessing import Pool
+    jobs = [(found[label][n], t, t2f) for n, t in zip(common, inits)]
+    with Pool(N_WORKERS) as pool:
+        for k_, (init, times, ws) in enumerate(pool.imap(read_ws100, jobs, chunksize=8)):
+            for j, vt in enumerate(times):
+                if (vt - init) / pd.Timedelta(hours=1) in ALL_LEADS and vt in d2i and np.isfinite(ws[j]).all():
+                    yield d2i[vt], ws[j]
+            if (k_ + 1) % 500 == 0:
+                print(f"  {label}: {k_ + 1}/{len(jobs)} forecasts", flush=True)
+
+
+def speed_bins(z, names, dates, lon, lat, be, box, in_box):
+    found, common, inits, x, d2i, t2f = test_cases(z, names, dates, lon, lat, be, box)
+    sec, _ = sector_of(x[:, 0], x[:, 1])
+    edges = np.asarray(SPEED_EDGES, float)
+    spd = np.digitize(x[:, 2], edges) - 1
+    S, B = len(SECTORS), len(edges) - 1
+
+    farm = {lab: np.zeros((S, B)) for lab in RUNS}
+    whole = {lab: np.zeros(B) for lab in RUNS}
+    cnt = {lab: np.zeros((S, B)) for lab in RUNS}
+    for label in RUNS:
+        for i, ws in iter_cases(label, found, common, inits, d2i, t2f):
+            if 0 <= spd[i] < B:
+                farm[label][sec[i], spd[i]] += ws[in_box].mean()
+                whole[label][spd[i]] += ws.mean()
+                cnt[label][sec[i], spd[i]] += 1
+    rw, hw = list(RUNS)
+    assert np.array_equal(cnt[rw], cnt[hw]), "unpaired cases"
+    n = cnt[rw]
+    nb = n.sum(0)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        d_sb = (farm[hw] - farm[rw]) / n
+        d_b = (farm[hw] - farm[rw]).sum(0) / nb
+        d_box = (whole[hw] - whole[rw]) / nb
+
+    lab = [f"{lo:g}-{hi:g}" if np.isfinite(hi) else f"{lo:g}+" for lo, hi in zip(edges[:-1], edges[1:])]
+    print(f"\n{hw} - {rw}, ws100 (m/s) by farm-mean CERRA ws100 at the valid time; "
+          f"sector columns = farm cells, blank below {SPEED_MIN_N} cases")
+    print(f"{'ws100':>7s} {'cases':>7s} {'farms':>7s} {'box':>7s} " + " ".join(f"{s:>6s}" for s in SECTORS))
+    rows = []
+    for b in range(B):
+        if nb[b] == 0:
+            continue
+        cells = " ".join(f"{d_sb[s, b]:6.2f}" if n[s, b] >= SPEED_MIN_N else f"{'':6s}" for s in range(S))
+        print(f"{lab[b]:>7s} {int(nb[b]):7d} {d_b[b]:7.3f} {d_box[b]:7.3f} {cells}")
+        rows.append({"ws_lo": edges[b], "ws_hi": edges[b + 1], "sector": "all", "cases": int(nb[b]),
+                     "d_farms": d_b[b], "d_box": d_box[b]})
+        rows += [{"ws_lo": edges[b], "ws_hi": edges[b + 1], "sector": SECTORS[s], "cases": int(n[s, b]),
+                  "d_farms": d_sb[s, b], "d_box": np.nan} for s in range(S) if n[s, b]]
+    pd.DataFrame(rows).to_csv(HERE / "wakecase_speed.csv", index=False)
+
+    mid = np.where(np.isfinite(edges[1:]), (edges[:-1] + edges[1:]) / 2, edges[-2] + 0.5)
+    ok = nb >= SPEED_MIN_N
+    fig, ax = plt.subplots(figsize=(8, 4.5), layout="constrained")
+    ax2 = ax.twinx()
+    ax2.bar(mid, nb / nb.sum(), width=0.9, color="0.88")
+    ax2.set_ylabel("share of cases")
+    ax.set_zorder(ax2.get_zorder() + 1)
+    ax.patch.set_visible(False)
+    for s, c in zip(range(S), plt.cm.twilight(np.linspace(0, 1, S, endpoint=False))):
+        m = n[s] >= SPEED_MIN_N
+        ax.plot(mid[m], d_sb[s, m], "-", c=c, lw=1, alpha=0.8, label=f"farms, from {SECTORS[s]}")
+    ax.plot(mid[ok], d_b[ok], "o-k", lw=2, label="farms, all directions")
+    ax.plot(mid[ok], d_box[ok], "s--", c="0.4", lw=1.5, label="whole box, all directions")
+    ax.axhline(0, c="k", lw=0.6)
+    ax.set(xlabel="farm-mean CERRA ws100 at the valid time (m/s)", ylabel=f"ws100, {hw} $-$ {rw} (m/s)",
+           xticks=edges[:-1][::2])
+    ax.legend(fontsize=7, ncol=2)
+    ax.set_title(f"Test year, leads +{ALL_LEADS[0]}..+{ALL_LEADS[-1]} h ({int(nb.sum())} cases)", fontsize=10)
+    out = HERE / "wakecase_speed.png"
+    fig.savefig(out, dpi=150)
+    print(f"\nsaved {out.relative_to(ROOT)}, {(HERE / 'wakecase_speed.csv').relative_to(ROOT)}")
+
+
+def all_sectors(z, names, dates, lon, lat, be, be_t, box, in_box, coslat):
+    found, common, inits, x, d2i, t2f = test_cases(z, names, dates, lon, lat, be, box)
+    sec, _ = sector_of(x[:, 0], x[:, 1])
+    use = (x[:, 2] >= ALL_WS_RANGE[0]) & (x[:, 2] < ALL_WS_RANGE[1])
 
     S = len(SECTORS)
     sums = {lab: np.zeros((S, box.size)) for lab in RUNS}
     cnt = {lab: np.zeros(S) for lab in RUNS}
-    from multiprocessing import Pool
     for label in RUNS:
-        jobs = [(found[label][n], t, t2f) for n, t in zip(common, inits)]
-        with Pool(N_WORKERS) as pool:
-            for k_, (init, times, ws) in enumerate(pool.imap(read_ws100, jobs, chunksize=8)):
-                for j, vt in enumerate(times):
-                    if (vt - init) / pd.Timedelta(hours=1) not in ALL_LEADS or vt not in d2i:
-                        continue
-                    i = d2i[vt]
-                    if use[i] and np.isfinite(ws[j]).all():
-                        sums[label][sec[i]] += ws[j]
-                        cnt[label][sec[i]] += 1
-                if (k_ + 1) % 500 == 0:
-                    print(f"  {label}: {k_ + 1}/{len(jobs)} forecasts", flush=True)
+        for i, ws in iter_cases(label, found, common, inits, d2i, t2f):
+            if use[i]:
+                sums[label][sec[i]] += ws
+                cnt[label][sec[i]] += 1
     rw, hw = list(RUNS)
     assert np.array_equal(cnt[rw], cnt[hw]), "unpaired cases"
     n = cnt[rw]
@@ -214,6 +295,8 @@ def main():
 
     if arg.upper() == "ALL":
         return all_sectors(z, names, dates, lon, lat, be, be_t, box, in_box, coslat)
+    if arg.upper() == "SPEED":
+        return speed_bins(z, names, dates, lon, lat, be, box, in_box)
     if arg in SECTORS:
         n = int(sys.argv[2]) if len(sys.argv) > 2 else N_CASES
         inits = draw(z, names, dates, be, arg, n)
