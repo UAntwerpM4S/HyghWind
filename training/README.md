@@ -38,10 +38,37 @@ The fine-tunes load weights only, so their step counter, optimiser and LR schedu
 warmup 1000, cosine over the full 20 000 steps to 3e-7. Background runs do not write the progress
 bar; follow `<run>/finetune/logs/mlflow/*/*/metrics/*loss_step` instead.
 
+### Seeds
+
+The fine-tunes above are seed 1. Seeds 2–5 of both runs, alternating, from the same pre-training:
+
+```bash
+setsid nohup bash training/seed_queue.sh > /dev/null 2>&1 < /dev/null &
+```
+
+Each lands in `<run>/finetune_s<seed>/` (`train.py --seed`, which refuses an existing folder).
+Each run warm-starts from the file its seed-1 fine-tune used: RegularWeather from the `by_epoch`
+and Wx25CF300NoForcing from the `by_time` step-150000 checkpoint. Progress goes to
+`seed_queue.log`, console output to `seed_queue_<run>_s<seed>.out`.
+
+### Checkpoints in use
+
+Under `/mnt/weatherloss/HyghWind/training/`. The fine-tunes are scored at their final epoch, e019
+(step 20 000), never the best on validation.
+
+| run | seed | checkpoint directory | file |
+|---|---|---|---|
+| pre-training | 1 | `RegularWeather/pretrain/checkpoint/8af4dbca49b842cca0301351bf885d03/` | `anemoi-by_epoch-epoch_011-step_150000.ckpt`, `anemoi-by_time-epoch_011-step_150000.ckpt` |
+| `RegularWeather` | 1 | `RegularWeather/finetune/checkpoint/1ce20d3a50b94146834fff1b5a9565eb/` | `inference-anemoi-by_epoch-epoch_019-step_020000.ckpt` |
+| `Wx25CF300NoForcing` | 1 | `Wx25CF300NoForcing/finetune/checkpoint/f11adf51b58f477e8bc52124b5647a9b/` | `inference-anemoi-by_epoch-epoch_019-step_020000.ckpt` |
+
+The two pre-training files are the same step, saved by two callbacks; RegularWeather fine-tuned
+from the first, Wx25CF300NoForcing from the second. Seeds 2–5 add a row each when they finish.
+
 ## What train.py sets
 
 - `PYTHONPATH` gets `training/`: the configs name `cf_head`, `combined_loss` and `masked_forecaster`.
-- `ANEMOI_BASE_SEED=1` (anemoi asserts without it) and `MLFLOW_ALLOW_FILE_STORE=true` (mlflow
+- `ANEMOI_BASE_SEED` from `--seed`, default 1 (anemoi asserts without it) and `MLFLOW_ALLOW_FILE_STORE=true` (mlflow
   refuses a new file store otherwise).
 - The resolved config is written to `<run>/<stage>/logs/config.yaml` before launch.
 
