@@ -19,7 +19,7 @@ RegularWeather drops the five power variables in its dataset config; Wx25CF300No
 ```bash
 cd /mnt/weatherloss/HyghWind
 setsid nohup python training/train.py RegularWeather pretrain > /dev/null 2>&1 < /dev/null &
-sleep 120 && pgrep -af anemoi-training | wc -l      # expect 2, one per GPU
+sleep 120 && pgrep -af anemoi-training | wc -l      # expect 2, one per GPU; 10 once the data workers start (2 + 2 per GPU)
 ```
 
 Check in the first minutes that a pre-training epoch is ~13 000 steps (`limit_batches: null`,
