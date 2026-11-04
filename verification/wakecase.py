@@ -60,6 +60,7 @@ GPU = 0
 ALL_LEADS = list(range(3, 37, 3))                      # ALL: leads pooled
 ALL_WS_RANGE = (0.0, np.inf)                           # ALL: farm-mean CERRA ws100 filter, e.g. (6, 10)
 ALL_PERCENT = True                                     # ALL: map the difference in % of the baseline mean; False = m/s
+SAVE_DATA = True                                       # ALL: also write the maps as CSV to verification/data/
 N_WORKERS = 8
 SPEED_EDGES = list(range(0, 21)) + [np.inf]            # SPEED: m/s bins of farm-mean CERRA ws100
 SPEED_MIN_N = 100                                      # SPEED: fewer cases -> not drawn, blank in the sector table
@@ -256,6 +257,18 @@ def all_sectors(z, names, dates, lon, lat, be, be_t, box, in_box, coslat):
               f"{100 * diff[s, in_box].mean() / base[s, in_box].mean():8.2f} {100 * diff[s].mean() / base[s].mean():6.2f}")
     print(f"{'all':>5s} {int(n.sum()):7d} {'':6s} {ball[in_box].mean():21.2f} {dall[in_box].mean():10.3f} {dall.mean():8.3f} "
           f"{100 * dall[in_box].mean() / ball[in_box].mean():8.2f} {100 * dall.mean() / ball.mean():6.2f}")
+
+    if SAVE_DATA:
+        data = HERE / "data"
+        data.mkdir(exist_ok=True)
+        tag = f"{RUNS[hw]}_{RUNS[rw]}"
+        pd.concat([pd.DataFrame({"sector": nm, "n": int(c), "lon": lon[box], "lat": lat[box],
+                                 "farm": np.where(np.isin(box, be), "BE farm", ""),
+                                 "ws_ref": b, "d_ws": d, "d_pct": 100 * d / b})
+                   for nm, c, b, d in [*zip(SECTORS, n, base, diff), ("all", n.sum(), ball, dall)]]
+                  ).to_csv(data / f"wakecase_{tag}_sectors.csv", index=False, float_format="%.4f")
+        be_t[["longitude", "latitude"]].to_csv(data / f"wakecase_{tag}_turbines.csv", index=False, float_format="%.5f")
+        print(f"\nsaved {(data / f'wakecase_{tag}_sectors.csv').relative_to(ROOT)} and _turbines.csv")
 
     def farms(s=None):
         d, b = (dall, ball) if s is None else (diff[s], base[s])

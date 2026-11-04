@@ -6,11 +6,13 @@
 Wind is taken at the CERRA cell nearest the mean position of the farm's turbines. Power is the farm's:
 observed MW / capacity; the head as the capacity-weighted mean of cf over the farm's cells (a cell
 shared with another farm carries both farms' power); the measured curve of verification/power.py at
-the farm's window-mean wind. Wind is instantaneous, power end-labelled: mean over [t-3h, t).
+the farm's window-mean wind; the power transformer (PT_VARIANT) on each run's wind, as in
+powertransformer/apply.py, capacity-weighted like the head. Wind is instantaneous, power end-labelled:
+mean over [t-3h, t).
 
 The bias is forecast - CERRA ws100 at that cell over the test year, every lead in wakecase.ALL_LEADS,
-per sector of the CERRA 1000 hPa wind at that cell. INIT is in the training period of both models and
-of the curve. Saves verification/norther_timeseries.png and norther_bias.png.
+per sector of the CERRA 1000 hPa wind at that cell. INIT is in the training period of both models, the
+curve and the transformer. Saves verification/norther_timeseries.png and norther_bias.png.
 """
 
 import sys
@@ -19,9 +21,11 @@ from pathlib import Path
 
 import matplotlib
 matplotlib.use("Agg")
+import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import torch
 import xarray as xr
 import zarr
 from scipy.spatial import cKDTree
@@ -33,13 +37,17 @@ FARM = "Norther"
 INIT = "2022-02-17 00:00"
 LEADS = list(range(0, 37, 3))
 REGION = "BE"
+PT_VARIANT = "narrow"
 COLOUR = {"RegularWeather": "black", "HyghWind": "tab:blue", "CERRA": "tab:orange", "Observed": "tab:green"}
+PT_STYLE = {"RegularWeather": ("-", "^"), "HyghWind": ("--", "v")}
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(ROOT / "powertransformer")]
 import forecast  # noqa: E402
 import paths  # noqa: E402
+from model import TemporalTransformer  # noqa: E402
+from train import ckpt_path, features  # noqa: E402
 
 
 def composition(z, names, lat, lon, farms, cells, G, f):
@@ -72,7 +80,26 @@ def curve_power(farm_ws, curve, cap):
     return out
 
 
+def transformer_power(ds, use, at_cells, ck, model, weights):
+    """% of capacity, capacity-weighted over the farm's cells; NaN at lead 0, as in apply.py."""
+    wind = np.stack([ds[v].values[use][:, at_cells] for v in ck["wind"]], -1)[None]
+    X = features(wind, np.stack([ck["cap_cell"], ck["turbinecount"]], 1), ck["stats"])[0]
+    with torch.no_grad():
+        pred = model(torch.from_numpy(X.transpose(1, 0, 2).copy())).numpy()
+    out = np.clip(pred.T, 0, 1) @ weights * 100
+    out[np.asarray(ck["leads"]) == 0] = np.nan
+    return out
+
+
 def timeseries(z, names, dates, lat, lon, farms, cells, W, f, mid, k):
+    ck = torch.load(ckpt_path(PT_VARIANT), map_location="cpu", weights_only=False)
+    assert np.array_equal(ck["grid_index"], cells), "transformer cells differ from the farm cells"
+    assert list(ck["leads"]) == LEADS, "transformer leads differ from LEADS"
+    model = TemporalTransformer(input_dim=ck["input_dim"], **ck["model"])
+    model.load_state_dict(ck["state_dict"])
+    model.eval()
+    print(f"\ntransformer {PT_VARIANT}, epoch {ck['epoch']}")
+
     init = pd.Timestamp(INIT)
     vts = pd.DatetimeIndex([init + pd.Timedelta(hours=h) for h in LEADS])
     cap = float(farms.capacity_mw.iloc[f])
@@ -87,6 +114,7 @@ def timeseries(z, names, dates, lat, lon, farms, cells, W, f, mid, k):
     wind = {"CERRA": point[:, 0]}
     farm_ws = {"CERRA": z["data"].get_orthogonal_selection((rows, names.index("ws100"), 0, cells)) @ W[f]}
     head = None
+    pt = {}
 
     ckpts = {}
     for label, run in wc.RUNS.items():
@@ -104,6 +132,7 @@ def timeseries(z, names, dates, lat, lon, farms, cells, W, f, mid, k):
                 ws = ds["ws100"].values[use]
                 wind[label] = ws[:, at_mid]
                 farm_ws[label] = ws[:, at_cells] @ W[f]
+                pt[label] = transformer_power(ds, use, at_cells, ck, model, W[f])
                 if "capacityfactor" in ds:
                     head = ds["capacityfactor"].values[use][:, at_cells] @ W[f] * 100
                     head[np.asarray(LEADS) == 0] = np.nan
@@ -113,11 +142,13 @@ def timeseries(z, names, dates, lat, lon, farms, cells, W, f, mid, k):
     hw, rw = "HyghWind", "RegularWeather"
     print(f"\ninit {init:%Y-%m-%d %H} UTC; ws100 at the midpoint cell (m/s); {FARM} power (% of {cap:.1f} MW)")
     print(f"{'lead':>4s} {'valid':>14s} {'from':>5s} {'CERRA':>6s} {rw[:7]:>7s} {hw[:7]:>7s} {'H-R':>6s} {'obs':>6s} {'head':>6s} "
-          + " ".join(f"{'curve ' + lab[:3]:>9s}" for lab in farm_ws))
+          + " ".join(f"{'curve ' + lab[:3]:>9s}" for lab in farm_ws) + " "
+          + " ".join(f"{'trans ' + lab[:3]:>9s}" for lab in pt))
     for j, h in enumerate(LEADS):
         print(f"{h:4d} {vts[j]:%d %b %H:%M} {frm[j]:5.0f} {wind['CERRA'][j]:6.2f} {wind[rw][j]:7.2f} {wind[hw][j]:7.2f} "
               f"{wind[hw][j] - wind[rw][j]:+6.2f} {seen[j]:6.1f} {head[j]:6.1f} "
-              + " ".join(f"{p[j]:9.1f}" for p in power.values()))
+              + " ".join(f"{p[j]:9.1f}" for p in power.values()) + " "
+              + " ".join(f"{p[j]:9.1f}" for p in pt.values()))
 
     fig, axs = plt.subplots(3, 1, figsize=(9, 9), sharex=True, layout="constrained",
                             gridspec_kw={"height_ratios": [3, 3, 1]})
@@ -128,9 +159,13 @@ def timeseries(z, names, dates, lat, lon, farms, cells, W, f, mid, k):
     axs[1].plot(vts, head, color=COLOUR[hw], marker="D", ms=4, label="HyghWind head")
     for lab, p in zip(farm_ws, power.values()):
         axs[1].plot(vts, p, color=COLOUR[lab], ls="--", marker="s", ms=3, label=f"Curve on {lab} wind")
+    for lab, p in pt.items():
+        axs[1].plot(vts, p, color="tab:red", ls=PT_STYLE[lab][0], marker=PT_STYLE[lab][1], ms=4,
+                    label=f"Transformer on {lab} wind")
     axs[1].set(ylabel="power (% of capacity)")
     axs[2].plot(vts, frm, color=COLOUR["CERRA"], ls="none", marker="o", ms=4)
     axs[2].set(ylabel="CERRA wind from (deg)", ylim=(0, 360), yticks=[0, 90, 180, 270, 360], xlabel="valid time (UTC)")
+    axs[2].xaxis.set_major_formatter(mdates.DateFormatter("%d %b\n%H:%M"))
     for ax in axs:
         ax.grid(alpha=0.3)
     for ax in axs[:2]:
