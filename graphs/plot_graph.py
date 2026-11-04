@@ -119,6 +119,11 @@ def plot_graph(graph, **kwargs):
     fn = kwargs.get('file_name', "")
     if fn:
         plt.savefig(fn, dpi=200)
+        if n_plots > 1:
+            stem, ext = fn.rsplit('.', 1)
+            for i, ax in enumerate(axs, 1):
+                box = ax.get_tightbbox().expanded(1.01, 1.01).transformed(fig.dpi_scale_trans.inverted())
+                fig.savefig(f"{stem}_panel{i}.{ext}", dpi=200, bbox_inches=box)
     else:
         plt.show()
 
