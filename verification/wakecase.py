@@ -14,7 +14,9 @@ rated; a bias that stays above rated is something else. A case is one (init, lea
 ALL: every test-year forecast of both runs, every lead in ALL_LEADS, is put in the sector of the
 farm-mean CERRA 1000 hPa wind at its valid time (with farm-mean CERRA ws100 in ALL_WS_RANGE); the
 eight panels show the mean HyghWind - RegularWeather ws100 per sector, the centre panel all
-directions, all on one colour scale. The arrow shows where the wind blows to.
+directions, all on one colour scale. The arrow shows where the wind blows to. With ALL_PERCENT the
+difference is a percentage of RegularWeather's mean ws100 for that cell and sector, because the
+typical wind speed differs per direction; saved as wakecase_ALL_sectors_percent.png.
 
 Two modes. With a sector, N cases are drawn from PERIOD whose valid time (init + LEAD) has the CERRA
 1000 hPa wind at the BE farm cells (mean over the cells) from that 45-degree sector and with a
@@ -53,10 +55,11 @@ SEED = 0
 RUNS = {"RegularWeather": "RegularWeather", "HyghWind": "Wx25CF300NoForcing"}   # label -> training run
 VARS = ["ws100", "ws10"]
 BOX = (2.2, 4.0, 51.0, 52.2)                           # lon min, lon max, lat min, lat max
-DIFF_LIM = None                                        # m/s colour limit of the difference; None = auto
+DIFF_LIM = None                                        # colour limit of the difference (m/s, or % with ALL_PERCENT); None = auto
 GPU = 0
 ALL_LEADS = list(range(3, 37, 3))                      # ALL: leads pooled
 ALL_WS_RANGE = (0.0, np.inf)                           # ALL: farm-mean CERRA ws100 filter, e.g. (6, 10)
+ALL_PERCENT = True                                     # ALL: map the difference in % of the baseline mean; False = m/s
 N_WORKERS = 8
 SPEED_EDGES = list(range(0, 21)) + [np.inf]            # SPEED: m/s bins of farm-mean CERRA ws100
 SPEED_MIN_N = 100                                      # SPEED: fewer cases -> not drawn, blank in the sector table
@@ -242,37 +245,47 @@ def all_sectors(z, names, dates, lon, lat, be, be_t, box, in_box, coslat):
     n = cnt[rw]
     diff = sums[hw] / n[:, None] - sums[rw] / n[:, None]
     dall = sums[hw].sum(0) / n.sum() - sums[rw].sum(0) / n.sum()
+    base = sums[rw] / n[:, None]
+    ball = sums[rw].sum(0) / n.sum()
 
-    print(f"\n{hw} - {rw}, ws100 (m/s), farm-mean CERRA ws100 in [{ALL_WS_RANGE[0]:g}, {ALL_WS_RANGE[1]:g})")
-    print(f"{'from':>5s} {'cases':>7s} {'share':>6s} {'farm cells':>11s} {'whole box':>10s}")
+    print(f"\n{hw} - {rw}, ws100, farm-mean CERRA ws100 in [{ALL_WS_RANGE[0]:g}, {ALL_WS_RANGE[1]:g})")
+    print(f"{'from':>5s} {'cases':>7s} {'share':>6s} {rw + ' farms':>21s} {'farms m/s':>10s} {'box m/s':>8s} {'farms %':>8s} {'box %':>6s}")
     for s in range(S):
-        print(f"{SECTORS[s]:>5s} {int(n[s]):7d} {n[s] / n.sum():6.1%} {diff[s, in_box].mean():11.3f} {diff[s].mean():10.3f}")
-    print(f"{'all':>5s} {int(n.sum()):7d} {'':6s} {dall[in_box].mean():11.3f} {dall.mean():10.3f}")
+        print(f"{SECTORS[s]:>5s} {int(n[s]):7d} {n[s] / n.sum():6.1%} {base[s, in_box].mean():21.2f} "
+              f"{diff[s, in_box].mean():10.3f} {diff[s].mean():8.3f} "
+              f"{100 * diff[s, in_box].mean() / base[s, in_box].mean():8.2f} {100 * diff[s].mean() / base[s].mean():6.2f}")
+    print(f"{'all':>5s} {int(n.sum()):7d} {'':6s} {ball[in_box].mean():21.2f} {dall[in_box].mean():10.3f} {dall.mean():8.3f} "
+          f"{100 * dall[in_box].mean() / ball[in_box].mean():8.2f} {100 * dall.mean() / ball.mean():6.2f}")
 
-    lim = DIFF_LIM or np.nanpercentile(np.abs(diff), 99)
+    def farms(s=None):
+        d, b = (dall, ball) if s is None else (diff[s], base[s])
+        return f"{100 * d[in_box].mean() / b[in_box].mean():+.1f} %" if ALL_PERCENT else f"{d[in_box].mean():+.2f}"
+
+    mapped, mapped_all = (100 * diff / base, 100 * dall / ball) if ALL_PERCENT else (diff, dall)
+    lim = DIFF_LIM or np.nanpercentile(np.abs(mapped), 99)
     layout = [["NW", "N", "NE"], ["W", "all", "E"], ["SW", "S", "SE"]]
     fig, axs = plt.subplots(3, 3, figsize=(11, 11), layout="constrained")
     for r, row in enumerate(layout):
         for c, nm in enumerate(row):
             ax = axs[r, c]
-            vals = dall if nm == "all" else diff[SECTORS.index(nm)]
+            vals = mapped_all if nm == "all" else mapped[SECTORS.index(nm)]
             im = ax.tricontourf(lon[box], lat[box], vals, levels=np.linspace(-lim, lim, 21), cmap="RdBu_r", extend="both")
             ax.scatter(be_t.longitude, be_t.latitude, s=1, c="k", lw=0)
             ax.scatter(lon[be], lat[be], s=30, marker="s", facecolors="none", edgecolors="k", lw=0.5)
             ax.set(xlim=BOX[:2], ylim=BOX[2:], aspect=1 / coslat)
             if nm == "all":
-                ax.set_title(f"all directions ({int(n.sum())} cases); farms {vals[in_box].mean():+.2f}", fontsize=9)
+                ax.set_title(f"all directions ({int(n.sum())} cases); farms {farms()}", fontsize=9)
             else:
                 s = SECTORS.index(nm)
-                ax.set_title(f"from {nm} ({int(n[s])} cases, {n[s] / n.sum():.0%}); farms {vals[in_box].mean():+.2f}",
-                             fontsize=9)
+                ax.set_title(f"from {nm} ({int(n[s])} cases, {n[s] / n.sum():.0%}); farms {farms(s)}", fontsize=9)
                 to = np.radians(45 * s + 180)                  # direction the wind blows to
                 ax.annotate("", xy=(0.88 + 0.08 * np.sin(to), 0.88 + 0.08 * np.cos(to)),
                             xytext=(0.88 - 0.08 * np.sin(to), 0.88 - 0.08 * np.cos(to)),
                             xycoords="axes fraction", arrowprops=dict(arrowstyle="->", lw=1.5))
-    fig.colorbar(im, ax=axs, shrink=0.6, label=f"ws100, {hw} $-$ {rw} (m/s)")
+    unit = f"% of {rw} mean" if ALL_PERCENT else "m/s"
+    fig.colorbar(im, ax=axs, shrink=0.6, label=f"ws100, {hw} $-$ {rw} ({unit})")
     fig.suptitle(f"Test year, leads +{ALL_LEADS[0]}..+{ALL_LEADS[-1]} h, by CERRA wind direction at the BE farms")
-    out = HERE / "wakecase_ALL_sectors.png"
+    out = HERE / ("wakecase_ALL_sectors_percent.png" if ALL_PERCENT else "wakecase_ALL_sectors.png")
     fig.savefig(out, dpi=150)
     print(f"\nsaved {out.relative_to(ROOT)}")
 
