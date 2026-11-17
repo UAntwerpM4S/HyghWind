@@ -29,6 +29,13 @@ verification/power_BE_seasons.png.
 EXCLUDE drops farms from the total (e.g. ["Northwester2"], derated in the test year, see
 availability.py). Cell methods keep cf x the remaining farms' capacity in each cell, the same
 capacity-weighted split the target is built with.
+
+FARM_LEVEL also scores every farm on its own, against its own observations, and saves
+verification/power_<REGION>_farms.png (one panel per farm, MAE in % of that farm's capacity). The
+curve is per farm anyway. The head and the transformer predict per cell, so a cell shared by two
+farms is split by capacity, i.e. both get the cell's cf: the farm's share of its capacity in shared
+cells is printed, because that is where the split can be wrong (e.g. one farm cut out, the other
+not). Each farm has its own paired sample: only that farm needs an observation.
 """
 
 import re
@@ -61,6 +68,7 @@ PLOT_METRIC = "mae"                              # per-lead table and figures: "
 SEASONS = True                                   # also print and plot the scores per season of the valid time
 SAVE_DATA = False                                # also write the plotted numbers as CSV to verification/data/
 EXCLUDE = []                                     # farm names as in farms.csv
+FARM_LEVEL = False                               # also score each farm separately: power_<REGION>_farms.png
 N_WORKERS = 8
 
 HERE = Path(__file__).resolve().parent
@@ -161,6 +169,7 @@ def fit_curves(z, names, dates, cells, W, obs, farms, window=CURVE_FIT):
 
 
 def one_init(job):
+    """MW per (lead, farm) for every method. Direct: cf x the farm's capacity in each cell."""
     init, sources = job
     out = {}
     for name, (kind, path, cells, extra) in sources.items():
@@ -168,7 +177,8 @@ def one_init(job):
             pos = {pd.Timestamp(t): j for j, t in enumerate(f.time.values)}
             var = "ws100" if kind == "curve" else "capacityfactor"
             a = f[var].values[:, cells]
-        mw = np.full(len(LEADS), np.nan)
+        n_farms = len(extra[1]) if kind == "curve" else extra.shape[0]
+        mw = np.full((len(LEADS), n_farms), np.nan)
         for k, h in enumerate(LEADS):
             vt = init + pd.Timedelta(hours=h)
             j = pos.get(vt)
@@ -178,12 +188,11 @@ def one_init(job):
                 jp = pos.get(vt - pd.Timedelta(hours=3))
                 if jp is None:
                     continue
-                W, curves, keep = extra
+                W, curves = extra
                 ws = 0.5 * (a[jp] + a[j]) @ W.T
-                mw[k] = sum(np.interp(ws[i], xs, ys, left=0.0, right=ys[-1])
-                            for i, (xs, ys) in enumerate(curves) if keep[i])
+                mw[k] = [np.interp(ws[i], xs, ys, left=0.0, right=ys[-1]) for i, (xs, ys) in enumerate(curves)]
             else:
-                mw[k] = a[j] @ extra
+                mw[k] = extra @ a[j]                                  # G (farm, cell) @ cf (cell)
         out[name] = mw
     return init, out
 
@@ -220,6 +229,62 @@ def save_data(inits, pred, obs, ok, reg, labels, fleet_ws, methods, cap):
     print(f"\nsaved data: {out.relative_to(ROOT)}/power_{REGION}_{{cases,leads,regimes}}.csv")
 
 
+def style(n):
+    color, ls, marker = STYLE.get(n, ("grey", "-", "o"))
+    return dict(color=color, ls=ls, marker=marker, ms=5, mew=1.5, label=n)
+
+
+def farm_level(predf, obs, farms, keep, G, vt):
+    """Each kept farm against its own observations: a table and one panel per farm."""
+    N, L = vt.shape
+    vts = pd.DatetimeIndex(vt.ravel())
+    shared = (G > 0).sum(0) > 1                          # cells holding turbines of more than one farm
+    names = list(predf)
+    fi = np.nonzero(keep)[0]
+    ncol = min(5, fi.size)
+    nrow = -(-fi.size // ncol)
+    fig, axs = plt.subplots(nrow, ncol, figsize=(3.3 * ncol, 3.0 * nrow), sharex=True,
+                            layout="constrained", squeeze=False)
+
+    def metric(e, axis=None):
+        return np.sqrt(np.nanmean(e ** 2, axis)) if PLOT_METRIC == "rmse" else np.nanmean(np.abs(e), axis)
+
+    rows = []
+    for ax, i in zip(axs.ravel(), fi):
+        farm, cap = farms.farm.iloc[i], float(farms.capacity_mw.iloc[i])
+        y = obs[farm].reindex(vts).to_numpy(float).reshape(N, L)
+        ok = np.logical_and.reduce([np.isfinite(predf[n][..., i]) for n in names] + [np.isfinite(y)])
+        row = {"farm": farm, "MW": cap, "shared %": 100 * G[i, shared].sum() / G[i].sum(), "cases": int(ok.sum())}
+        for n in names:
+            e = np.where(ok, predf[n][..., i] - y, np.nan)
+            row[n] = metric(e) / cap * 100
+            ax.plot(LEADS, metric(e, 0) / cap * 100, **style(n))
+        rows.append(row)
+        ax.set_title(f"{farm}, {cap:.0f} MW, {row['shared %']:.0f}% in shared cells", fontsize=8)
+        ax.set_xticks(LEADS[1::2])
+        ax.grid(alpha=0.3)
+    for ax in axs.ravel()[fi.size:]:
+        ax.set_visible(False)
+    for ax in axs[:, 0]:
+        ax.set_ylabel(f"{PLOT_METRIC.upper()} [% of farm capacity]")
+    for ax in axs[-1]:
+        ax.set_xlabel("lead time (h)")
+    axs[0, 0].legend(fontsize=6)
+    fig.suptitle(f"{REGION} power per farm, test year (head and transformer: shared cells split by capacity)")
+    out = HERE / f"power_{REGION}_farms{'' if PLOT_METRIC == 'mae' else '_' + PLOT_METRIC}.png"
+    fig.savefig(out, dpi=150)
+
+    table = pd.DataFrame(rows).set_index("farm")
+    with pd.option_context("display.width", 250, "display.max_columns", None):
+        print(f"\nPer farm, +{LEADS[0]}..+{LEADS[-1]} h, {PLOT_METRIC.upper()} in % of the farm's capacity; "
+              f"'shared %' = its capacity in cells shared with another farm")
+        print(table.round(2).to_string())
+    if SAVE_DATA:
+        (HERE / "data").mkdir(exist_ok=True)
+        table.to_csv(HERE / "data" / f"power_{REGION}_farms.csv", float_format="%.4f")
+    print(f"\nsaved {out.relative_to(ROOT)}")
+
+
 def main():
     k = paths.locations()
     z = zarr.open(str(k["cerra_power"]), mode="r")
@@ -245,11 +310,11 @@ def main():
     methods = {}
     for name, run in DIRECT.items():
         d, files = test_files(run)
-        methods[name] = ("direct", d, files, cap_cell)
+        methods[name] = ("direct", d, files, G)
     for name, run in CURVE.items():
         d, files = test_files(run)
-        methods[name] = ("curve", d, files, (W, curves, keep))
-    tables = {}
+        methods[name] = ("curve", d, files, (W, curves))
+    tables, farm_tables = {}, {}
     for name, rel in POWERTRANSFORMER.items():
         path = ROOT / rel
         if not path.exists():
@@ -259,7 +324,10 @@ def main():
             assert list(f.lead_time.values) == LEADS, f"{rel}: leads {list(f.lead_time.values)}"
             if not np.allclose(f.cap_cell.values, G.sum(0)):
                 raise SystemExit(f"{rel}: cells differ from {REGION}'s farm cells")
-            tables[name] = pd.DataFrame(f.cf_pred.values @ cap_cell, index=pd.DatetimeIndex(f.init.values))
+            per_farm = f.cf_pred.values @ G.T                             # (init, lead, farm) MW
+            index = pd.DatetimeIndex(f.init.values)
+            tables[name] = pd.DataFrame(per_farm[..., keep].sum(-1), index=index)
+            farm_tables[name] = (index, per_farm)
     inits = sorted(set.intersection(*(set(m[2]) for m in methods.values()), *(set(t.index) for t in tables.values())))
     print()
     for name, (kind, d, files, _) in methods.items():
@@ -274,8 +342,10 @@ def main():
         res = dict(pool.map(one_init, jobs, chunksize=8))
 
     N, L = len(inits), len(LEADS)
-    pred = {n: np.stack([res[t][n] for t in inits]) for n in methods}
+    predf = {n: np.stack([res[t][n] for t in inits]) for n in methods}          # (init, lead, farm) MW
+    pred = {n: p[..., keep].sum(-1) for n, p in predf.items()}
     pred.update({n: tab.loc[inits].to_numpy(float) for n, tab in tables.items()})
+    predf.update({n: arr[index.get_indexer(inits)] for n, (index, arr) in farm_tables.items()})
     methods = {**methods, **{n: None for n in tables}}
     vt = np.array(inits, dtype="datetime64[ns]")[:, None] + (np.asarray(LEADS, "int64") * 3_600_000_000_000).astype("timedelta64[ns]")
     obs_vt = total.reindex(pd.DatetimeIndex(vt.ravel())).to_numpy().reshape(N, L)
@@ -327,10 +397,6 @@ def main():
     if SAVE_DATA:
         save_data(inits, pred, obs_vt, ok, reg, labels, fleet.reindex(pd.DatetimeIndex(vt.ravel())).to_numpy().reshape(N, L),
                   methods, cap)
-
-    def style(n):
-        color, ls, marker = STYLE.get(n, ("grey", "-", "o"))
-        return dict(color=color, ls=ls, marker=marker, ms=5, mew=1.5, label=n)
 
     fig, ax = plt.subplots(figsize=(7, 4.2), layout="constrained")
     for n in methods:
@@ -390,6 +456,9 @@ def main():
         out = HERE / f"power_{REGION}_seasons{'' if PLOT_METRIC == 'mae' else '_' + PLOT_METRIC}.png"
         fig.savefig(out, dpi=150)
         print(f"\nsaved {out.relative_to(ROOT)}")
+
+    if FARM_LEVEL:
+        farm_level(predf, obs, farms, keep, G, vt)
 
 
 if __name__ == "__main__":
