@@ -69,6 +69,8 @@ SEASONS = True                                   # also print and plot the score
 SAVE_DATA = False                                # also write the plotted numbers as CSV to verification/data/
 EXCLUDE = []                                     # farm names as in farms.csv
 FARM_LEVEL = False                               # also score each farm separately: power_<REGION>_farms.png
+STEP1_TEST = False                               # +3 h bias excess by CERRA direction and speed (see step1_test)
+STEP1_SPEED_EDGES = [0, 3, 6, 8, 10, 12, 15, np.inf]   # m/s, truth fleet ws100 (window mean)
 N_WORKERS = 8
 
 HERE = Path(__file__).resolve().parent
@@ -131,7 +133,11 @@ def farm_cells(lat, lon, region):
 
 
 def read_ws100(z, names, cells, a, b):
-    k = names.index("ws100")
+    return read_var(z, names, "ws100", cells, a, b)
+
+
+def read_var(z, names, var, cells, a, b):
+    k = names.index(var)
 
     def read(s):
         return s, z["data"].get_orthogonal_selection((slice(s, min(s + 512, b + 1)), k, 0, cells))
@@ -232,6 +238,49 @@ def save_data(inits, pred, obs, ok, reg, labels, fleet_ws, methods, cap):
 def style(n):
     color, ls, marker = STYLE.get(n, ("grey", "-", "o"))
     return dict(color=color, ls=ls, marker=marker, ms=5, mew=1.5, label=n)
+
+
+def step1_test(z, names, dates, cells, cap_cell, first, last, vt, pred, obs_vt, ok, cap, fws):
+    """Does the head's +3 h excess follow HyghWind's wind shift?
+
+    Excess = bias at +3 h minus the mean bias at +9..+36 h, in % of capacity, per CERRA 1000 hPa
+    sector and per truth fleet ws100 bin (both capacity-weighted over the farm cells and averaged over
+    the observation window [t-3h, t]). The hypothesis -- the head compensates for HyghWind's own lowered
+    wind, but at +3 h its inputs are still CERRA -- predicts a large excess where the wind shift is large
+    (SE, E, NE, S, N, NW; 8-12 m/s) and ~0 for SW, below cut-in and above ~15 m/s. The RegularWeather-wind
+    methods are the control: binning on the truth also lets the bias drift with lead for every method.
+    """
+    N, L = vt.shape
+    vts = pd.DatetimeIndex(vt.ravel())
+    w = cap_cell / cap_cell.sum()
+    uv = [read_var(z, names, v, cells, first - 1, last) @ w for v in ("u_1000", "v_1000")]
+    u, v = (0.5 * (x[:-1] + x[1:]) for x in uv)
+    frm = (np.degrees(np.arctan2(-u, -v)) + 360.0) % 360.0
+    sec = pd.Series(((frm + 22.5) // 45) % 8, index=dates[first:last + 1]).reindex(vts).to_numpy().reshape(N, L)
+    spd = np.digitize(fws, STEP1_SPEED_EDGES) - 1
+    sectors = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+    later = np.array(LEADS) >= 9
+    names_m = list(pred)
+    wid = max(len(n) for n in names_m)
+
+    def table(title, groups, labels):
+        print(f"\n+3 h excess (bias +3 h minus mean bias +9..+36 h, % of {cap:.0f} MW) by {title}")
+        print(f"  {'':{wid}s}  " + "  ".join(f"{lab:>7s}" for lab in labels))
+        n0 = [int((ok[:, 0] & (groups[:, 0] == g)).sum()) for g in range(len(labels))]
+        print(f"  {'cases at +3 h':{wid}s}  " + "  ".join(f"{c:7d}" for c in n0))
+        for n in names_m:
+            e = pred[n] - obs_vt
+            vals = []
+            for g in range(len(labels)):
+                m0 = ok[:, 0] & (groups[:, 0] == g)
+                ml = ok[:, later] & (groups[:, later] == g)
+                vals.append((e[m0, 0].mean() - e[:, later][ml].mean()) / cap * 100 if m0.sum() >= 30 else np.nan)
+            print(f"  {n:{wid}s}  " + "  ".join(f"{x:+7.2f}" for x in vals))
+
+    table("CERRA 1000 hPa wind direction at the farms (from)", sec, sectors)
+    edges = STEP1_SPEED_EDGES
+    table("truth fleet ws100 (m/s)", spd,
+          [f"{lo:g}-{hi:g}" if np.isfinite(hi) else f"{lo:g}+" for lo, hi in zip(edges[:-1], edges[1:])])
 
 
 def farm_level(predf, obs, farms, keep, G, vt):
@@ -474,6 +523,9 @@ def main():
 
     if FARM_LEVEL:
         farm_level(predf, obs, farms, keep, G, vt)
+    if STEP1_TEST:
+        fws = fleet.reindex(pd.DatetimeIndex(vt.ravel())).to_numpy().reshape(N, L)
+        step1_test(z, names, dates, cells, cap_cell, first, last, vt, pred, obs_vt, ok, cap, fws)
 
 
 if __name__ == "__main__":
