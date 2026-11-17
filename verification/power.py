@@ -249,17 +249,23 @@ def farm_level(predf, obs, farms, keep, G, vt):
     def metric(e, axis=None):
         return np.sqrt(np.nanmean(e ** 2, axis)) if PLOT_METRIC == "rmse" else np.nanmean(np.abs(e), axis)
 
-    rows = []
+    rows, bias_rows, lead_rows = [], [], []
     for ax, i in zip(axs.ravel(), fi):
         farm, cap = farms.farm.iloc[i], float(farms.capacity_mw.iloc[i])
         y = obs[farm].reindex(vts).to_numpy(float).reshape(N, L)
         ok = np.logical_and.reduce([np.isfinite(predf[n][..., i]) for n in names] + [np.isfinite(y)])
         row = {"farm": farm, "MW": cap, "shared %": 100 * G[i, shared].sum() / G[i].sum(), "cases": int(ok.sum())}
+        bias = {"farm": farm, "obs mean %": np.nanmean(np.where(ok, y, np.nan)) / cap * 100}
         for n in names:
             e = np.where(ok, predf[n][..., i] - y, np.nan)
             row[n] = metric(e) / cap * 100
+            bias[n] = np.nanmean(e) / cap * 100
+            if n in DIRECT:
+                lead_rows += [{"method": n, "farm": farm, "score": s, **dict(zip(LEADS, v / cap * 100))}
+                              for s, v in (("bias", np.nanmean(e, 0)), (PLOT_METRIC, metric(e, 0)))]
             ax.plot(LEADS, metric(e, 0) / cap * 100, **style(n))
         rows.append(row)
+        bias_rows.append(bias)
         ax.set_title(f"{farm}, {cap:.0f} MW, {row['shared %']:.0f}% in shared cells", fontsize=8)
         ax.set_xticks(LEADS[1::2])
         ax.grid(alpha=0.3)
@@ -275,13 +281,22 @@ def farm_level(predf, obs, farms, keep, G, vt):
     fig.savefig(out, dpi=150)
 
     table = pd.DataFrame(rows).set_index("farm")
+    bias_table = pd.DataFrame(bias_rows).set_index("farm")
     with pd.option_context("display.width", 250, "display.max_columns", None):
         print(f"\nPer farm, +{LEADS[0]}..+{LEADS[-1]} h, {PLOT_METRIC.upper()} in % of the farm's capacity; "
               f"'shared %' = its capacity in cells shared with another farm")
         print(table.round(2).to_string())
+        print(f"\nPer farm, +{LEADS[0]}..+{LEADS[-1]} h, bias (forecast - observed) in % of the farm's capacity; "
+              f"'obs mean %' = the farm's observed mean output on the same cases")
+        print(bias_table.round(2).to_string())
+        if lead_rows:
+            lead_table = pd.DataFrame(lead_rows).set_index(["method", "score", "farm"]).sort_index()
+            print(f"\nPer farm and lead, the direct head(s): bias and {PLOT_METRIC.upper()} in % of the farm's capacity")
+            print(lead_table.round(2).to_string())
     if SAVE_DATA:
         (HERE / "data").mkdir(exist_ok=True)
         table.to_csv(HERE / "data" / f"power_{REGION}_farms.csv", float_format="%.4f")
+        bias_table.to_csv(HERE / "data" / f"power_{REGION}_farms_bias.csv", float_format="%.4f")
     print(f"\nsaved {out.relative_to(ROOT)}")
 
 
