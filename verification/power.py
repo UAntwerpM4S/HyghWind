@@ -43,11 +43,11 @@ import xarray as xr
 import zarr
 from scipy.spatial import cKDTree
 
-DIRECT = {"Hybrid": "Wx25CF300NoForcing"}
+DIRECT = {"HyghWind": "Wx25CF300NoForcing"}
 CURVE = {"Power curve (RegularWeather wind)": "RegularWeather",
-         "Power curve (Hybrid wind)": "Wx25CF300NoForcing"}
+         "Power curve (HyghWind wind)": "Wx25CF300NoForcing"}
 PT_RUN = "RegularWeather-e019"           # forecasts the power transformer was applied to (benchmark)
-PT_HYBRID = "Wx25CF300NoForcing-e019"    # ... and to the hybrid's wind (diagnostic; missing file = skipped)
+PT_HYBRID = "Wx25CF300NoForcing-e019"    # ... and to HyghWind's wind (missing file = skipped)
 CURVE_FIT = ("2020-01-01 00:00", "2024-01-31 21:00")
 REGIMES = [0.0, 4.5, 8.0, 12.0, np.inf]          # m/s, truth fleet ws100
 BIN_WIDTH = 0.5
@@ -65,12 +65,12 @@ sys.path.insert(0, str(ROOT))
 import paths  # noqa: E402
 
 POWERTRANSFORMER = {"Transformer (RegularWeather wind)": f"powertransformer/output/{PT_RUN}-narrow.nc",
-                    "Transformer (Hybrid wind)": f"powertransformer/output/{PT_HYBRID}-narrow.nc"}
-STYLE = {                                # colour = method, line style = wind source (solid hybrid, dashed RegularWeather)
-    "Hybrid": ("tab:blue", "-", "D"),
-    "Power curve (Hybrid wind)": ("black", "-", "x"),
+                    "Transformer (HyghWind wind)": f"powertransformer/output/{PT_HYBRID}-narrow.nc"}
+STYLE = {                                # colour = method, line style = wind source (solid HyghWind, dashed RegularWeather)
+    "HyghWind": ("tab:blue", "-", "D"),
+    "Power curve (HyghWind wind)": ("black", "-", "x"),
     "Power curve (RegularWeather wind)": ("black", "--", "x"),
-    "Transformer (Hybrid wind)": ("tab:red", "-", "^"),
+    "Transformer (HyghWind wind)": ("tab:red", "-", "^"),
     "Transformer (RegularWeather wind)": ("tab:red", "--", "^"),
 }
 
@@ -298,7 +298,7 @@ def main():
 
     err = {n: np.where(ok, pred[n] - o[n], np.nan) for n in methods}
     w = max(len(n) for n in methods)
-    for title, sel in (("+3..+33 h", np.array(LEADS) <= 33), ("+3..+36 h", np.array(LEADS) <= 36)):
+    for title, sel in ((f"+{LEADS[0]}..+{LEADS[-1]} h", np.ones(len(LEADS), bool)),):   # all leads, as in the paper
         print(f"\n{REGION} total, {title}")
         print(f"  {'method':{w}s}  {'MAE %':>6s}  {'RMSE MW':>8s}  {'bias MW':>8s}  {'sd ratio':>8s}  {'r':>5s}")
         for n in methods:
@@ -312,10 +312,10 @@ def main():
     fleet = read_ws100(z, names, cells, first - 1, last) @ (cap_cell / cap_cell.sum())
     fleet = pd.Series(0.5 * (fleet[:-1] + fleet[1:]), index=dates[first:last + 1])
     reg = np.digitize(fleet.reindex(pd.DatetimeIndex(vt.ravel())).to_numpy().reshape(N, L), REGIMES) - 1
-    sel = np.array(LEADS) <= 33
+    sel = np.ones(len(LEADS), bool)
     labels = [f"{lo:g}-{hi:g}" if np.isfinite(hi) else f"{lo:g}+" for lo, hi in zip(REGIMES[:-1], REGIMES[1:])]
     share = [((reg == g) & ok)[:, sel].sum() / ok[:, sel].sum() for g in range(len(labels))]
-    print(f"\nBy regime, CERRA truth fleet ws100 (m/s), +3..+33 h: MAE % / bias MW")
+    print(f"\nBy regime, CERRA truth fleet ws100 (m/s), +{LEADS[0]}..+{LEADS[-1]} h: MAE % / bias MW")
     print(f"  {'method':{w}s}  " + "  ".join(f"{lab + ' m/s':>15s}" for lab in labels))
     print(f"  {'share of cases':{w}s}  " + "  ".join(f"{s:15.1%}" for s in share))
     for n in methods:
@@ -326,8 +326,8 @@ def main():
             cells_txt.append(f"{np.abs(e).mean() / cap * 100:6.2f} / {e.mean():+6.0f}")
         print(f"  {n:{w}s}  " + "  ".join(f"{c:>15s}" for c in cells_txt))
 
-    summary = []                                       # Table 2: pooled over leads, overall and per regime
-    for window, wsel in (("3-33", np.array(LEADS) <= 33), ("3-36", np.array(LEADS) <= 36)):
+    summary = []                                       # Table 2: pooled over all leads, overall and per regime
+    for window, wsel in ((f"{LEADS[0]}-{LEADS[-1]}", np.ones(len(LEADS), bool)),):
         for n in methods:
             for g, lab in [(None, "all"), *enumerate(labels)]:
                 m = ok[:, wsel] if g is None else ((reg == g) & ok)[:, wsel]
