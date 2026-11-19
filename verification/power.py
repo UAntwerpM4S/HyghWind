@@ -21,21 +21,11 @@ inits every method has are used -- one sample for all.
 Regimes split the cases on the CERRA truth wind: ws100 at the farm cells, capacity-weighted, as
 the window mean over [t-3h, t] (the observation's own window). Never on observed power -- binning on
 the outcome selects on it. Prints MAE (% of capacity), RMSE and bias
-(MW) per lead and pooled; saves verification/power_BE.png.
-
-SEASONS splits the same cases on the valid time (DJF, MAM, JJA, SON): prints the scores and saves
-verification/power_BE_seasons.png.
+(MW) per lead and pooled; saves verification/power_BE.png and power_BE_regimes.png.
 
 EXCLUDE drops farms from the total (e.g. ["Northwester2"], derated in the test year, see
 availability.py). Cell methods keep cf x the remaining farms' capacity in each cell, the same
 capacity-weighted split the target is built with.
-
-FARM_LEVEL also scores every farm on its own, against its own observations, and saves
-verification/power_<REGION>_farms.png (one panel per farm, MAE in % of that farm's capacity). The
-curve is per farm anyway. The head and the transformer predict per cell, so a cell shared by two
-farms is split by capacity, i.e. both get the cell's cf: the farm's share of its capacity in shared
-cells is printed, because that is where the split can be wrong (e.g. one farm cut out, the other
-not). Each farm has its own paired sample: only that farm needs an observation.
 """
 
 import re
@@ -65,12 +55,8 @@ MIN_BIN = 30
 LEADS = list(range(3, 37, 3))
 REGION = "BE"
 PLOT_METRIC = "mae"                              # per-lead table and figures: "mae" or "rmse"
-SEASONS = True                                   # also print and plot the scores per season of the valid time
 SAVE_DATA = True                                 # write every plotted/printed table as CSV to verification/data/
 EXCLUDE = []                                     # farm names as in farms.csv
-FARM_LEVEL = False                               # also score each farm separately: power_<REGION>_farms.png
-STEP1_TEST = False                               # +3 h bias excess by CERRA direction and speed (see step1_test)
-STEP1_SPEED_EDGES = [0, 3, 6, 8, 10, 12, 15, np.inf]   # m/s, truth fleet ws100 (window mean)
 N_WORKERS = 8
 
 HERE = Path(__file__).resolve().parent
@@ -143,11 +129,7 @@ def farm_cells(lat, lon, region):
 
 
 def read_ws100(z, names, cells, a, b):
-    return read_var(z, names, "ws100", cells, a, b)
-
-
-def read_var(z, names, var, cells, a, b):
-    k = names.index(var)
+    k = names.index("ws100")
 
     def read(s):
         return s, z["data"].get_orthogonal_selection((slice(s, min(s + 512, b + 1)), k, 0, cells))
@@ -250,121 +232,6 @@ def style(n):
     return dict(color=color, ls=ls, marker=marker, ms=5, mew=1.5, label=n)
 
 
-def step1_test(z, names, dates, cells, cap_cell, first, last, vt, pred, obs_vt, ok, cap, fws):
-    """Does the head's +3 h excess follow HyghWind's wind shift?
-
-    Excess = bias at +3 h minus the mean bias at +9..+36 h, in % of capacity, per CERRA 1000 hPa
-    sector and per truth fleet ws100 bin (both capacity-weighted over the farm cells and averaged over
-    the observation window [t-3h, t]). The hypothesis -- the head compensates for HyghWind's own lowered
-    wind, but at +3 h its inputs are still CERRA -- predicts a large excess where the wind shift is large
-    (SE, E, NE, S, N, NW; 8-12 m/s) and ~0 for SW, below cut-in and above ~15 m/s. The RegularWeather-wind
-    methods are the control: binning on the truth also lets the bias drift with lead for every method.
-    """
-    N, L = vt.shape
-    vts = pd.DatetimeIndex(vt.ravel())
-    w = cap_cell / cap_cell.sum()
-    uv = [read_var(z, names, v, cells, first - 1, last) @ w for v in ("u_1000", "v_1000")]
-    u, v = (0.5 * (x[:-1] + x[1:]) for x in uv)
-    frm = (np.degrees(np.arctan2(-u, -v)) + 360.0) % 360.0
-    sec = pd.Series(((frm + 22.5) // 45) % 8, index=dates[first:last + 1]).reindex(vts).to_numpy().reshape(N, L)
-    spd = np.digitize(fws, STEP1_SPEED_EDGES) - 1
-    sectors = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
-    later = np.array(LEADS) >= 9
-    names_m = list(pred)
-    wid = max(len(n) for n in names_m)
-    rows = []
-
-    def table(title, by, groups, labels):
-        print(f"\n+3 h excess (bias +3 h minus mean bias +9..+36 h, % of {cap:.0f} MW) by {title}")
-        print(f"  {'':{wid}s}  " + "  ".join(f"{lab:>7s}" for lab in labels))
-        n0 = [int((ok[:, 0] & (groups[:, 0] == g)).sum()) for g in range(len(labels))]
-        print(f"  {'cases at +3 h':{wid}s}  " + "  ".join(f"{c:7d}" for c in n0))
-        for n in names_m:
-            e = pred[n] - obs_vt
-            vals = []
-            for g in range(len(labels)):
-                m0 = ok[:, 0] & (groups[:, 0] == g)
-                ml = ok[:, later] & (groups[:, later] == g)
-                vals.append((e[m0, 0].mean() - e[:, later][ml].mean()) / cap * 100 if m0.sum() >= 30 else np.nan)
-                rows.append({"by": by, "bin": labels[g], "method": n, "cases_3h": n0[g], "excess_pct": vals[-1]})
-            print(f"  {n:{wid}s}  " + "  ".join(f"{x:+7.2f}" for x in vals))
-
-    table("CERRA 1000 hPa wind direction at the farms (from)", "sector", sec, sectors)
-    edges = STEP1_SPEED_EDGES
-    table("truth fleet ws100 (m/s)", "ws100", spd,
-          [f"{lo:g}-{hi:g}" if np.isfinite(hi) else f"{lo:g}+" for lo, hi in zip(edges[:-1], edges[1:])])
-    write_csv(pd.DataFrame(rows), f"power_{REGION}_step1", index=False)
-
-
-def farm_level(predf, obs, farms, keep, G, vt):
-    """Each kept farm against its own observations: a table and one panel per farm."""
-    N, L = vt.shape
-    vts = pd.DatetimeIndex(vt.ravel())
-    shared = (G > 0).sum(0) > 1                          # cells holding turbines of more than one farm
-    names = list(predf)
-    fi = np.nonzero(keep)[0]
-    ncol = min(5, fi.size)
-    nrow = -(-fi.size // ncol)
-    fig, axs = plt.subplots(nrow, ncol, figsize=(3.3 * ncol, 3.0 * nrow), sharex=True,
-                            layout="constrained", squeeze=False)
-
-    def metric(e, axis=None):
-        return np.sqrt(np.nanmean(e ** 2, axis)) if PLOT_METRIC == "rmse" else np.nanmean(np.abs(e), axis)
-
-    rows, bias_rows, lead_rows, plotted = [], [], [], []
-    for ax, i in zip(axs.ravel(), fi):
-        farm, cap = farms.farm.iloc[i], float(farms.capacity_mw.iloc[i])
-        y = obs[farm].reindex(vts).to_numpy(float).reshape(N, L)
-        ok = np.logical_and.reduce([np.isfinite(predf[n][..., i]) for n in names] + [np.isfinite(y)])
-        row = {"farm": farm, "MW": cap, "shared %": 100 * G[i, shared].sum() / G[i].sum(), "cases": int(ok.sum())}
-        bias = {"farm": farm, "obs mean %": np.nanmean(np.where(ok, y, np.nan)) / cap * 100}
-        for n in names:
-            e = np.where(ok, predf[n][..., i] - y, np.nan)
-            row[n] = metric(e) / cap * 100
-            bias[n] = np.nanmean(e) / cap * 100
-            if n in DIRECT:
-                lead_rows += [{"method": n, "farm": farm, "score": s, **dict(zip(LEADS, v / cap * 100))}
-                              for s, v in (("bias", np.nanmean(e, 0)), (PLOT_METRIC, metric(e, 0)))]
-            ax.plot(LEADS, metric(e, 0) / cap * 100, **style(n))
-            plotted += [{"farm": farm, "method": n, "lead_h": h, "n": int(ok[:, k].sum()),
-                         "mae_pct": np.nanmean(np.abs(e[:, k])) / cap * 100,
-                         "rmse_pct": np.sqrt(np.nanmean(e[:, k] ** 2)) / cap * 100,
-                         "bias_pct": np.nanmean(e[:, k]) / cap * 100} for k, h in enumerate(LEADS)]
-        rows.append(row)
-        bias_rows.append(bias)
-        ax.set_title(f"{farm}, {cap:.0f} MW, {row['shared %']:.0f}% in shared cells", fontsize=8)
-        ax.set_xticks(LEADS[1::2])
-        ax.grid(alpha=0.3)
-    for ax in axs.ravel()[fi.size:]:
-        ax.set_visible(False)
-    for ax in axs[:, 0]:
-        ax.set_ylabel(f"{PLOT_METRIC.upper()} [% of farm capacity]")
-    for ax in axs[-1]:
-        ax.set_xlabel("lead time (h)")
-    axs[0, 0].legend(fontsize=6)
-    fig.suptitle(f"{REGION} power per farm, test year (head and transformer: shared cells split by capacity)")
-    out = HERE / f"power_{REGION}_farms{'' if PLOT_METRIC == 'mae' else '_' + PLOT_METRIC}.png"
-    fig.savefig(out, dpi=150)
-
-    table = pd.DataFrame(rows).set_index("farm")
-    bias_table = pd.DataFrame(bias_rows).set_index("farm")
-    with pd.option_context("display.width", 250, "display.max_columns", None):
-        print(f"\nPer farm, +{LEADS[0]}..+{LEADS[-1]} h, {PLOT_METRIC.upper()} in % of the farm's capacity; "
-              f"'shared %' = its capacity in cells shared with another farm")
-        print(table.round(2).to_string())
-        print(f"\nPer farm, +{LEADS[0]}..+{LEADS[-1]} h, bias (forecast - observed) in % of the farm's capacity; "
-              f"'obs mean %' = the farm's observed mean output on the same cases")
-        print(bias_table.round(2).to_string())
-        if lead_rows:
-            lead_table = pd.DataFrame(lead_rows).set_index(["method", "score", "farm"]).sort_index()
-            print(f"\nPer farm and lead, the direct head(s): bias and {PLOT_METRIC.upper()} in % of the farm's capacity")
-            print(lead_table.round(2).to_string())
-    write_csv(table, f"power_{REGION}_farms")
-    write_csv(bias_table, f"power_{REGION}_farms_bias")
-    write_csv(pd.DataFrame(plotted), f"power_{REGION}_farms_leads", index=False)     # the figure, every method
-    print(f"\nsaved {out.relative_to(ROOT)}")
-
-
 def main():
     k = paths.locations()
     z = zarr.open(str(k["cerra_power"]), mode="r")
@@ -394,7 +261,7 @@ def main():
     for name, run in CURVE.items():
         d, files = test_files(run)
         methods[name] = ("curve", d, files, (W, curves))
-    tables, farm_tables = {}, {}
+    tables = {}
     for name, rel in POWERTRANSFORMER.items():
         path = ROOT / rel
         if not path.exists():
@@ -405,9 +272,7 @@ def main():
             if not np.allclose(f.cap_cell.values, G.sum(0)):
                 raise SystemExit(f"{rel}: cells differ from {REGION}'s farm cells")
             per_farm = f.cf_pred.values @ G.T                             # (init, lead, farm) MW
-            index = pd.DatetimeIndex(f.init.values)
-            tables[name] = pd.DataFrame(per_farm[..., keep].sum(-1), index=index)
-            farm_tables[name] = (index, per_farm)
+            tables[name] = pd.DataFrame(per_farm[..., keep].sum(-1), index=pd.DatetimeIndex(f.init.values))
     inits = sorted(set.intersection(*(set(m[2]) for m in methods.values()), *(set(t.index) for t in tables.values())))
     print()
     for name, (kind, d, files, _) in methods.items():
@@ -422,10 +287,8 @@ def main():
         res = dict(pool.map(one_init, jobs, chunksize=8))
 
     N, L = len(inits), len(LEADS)
-    predf = {n: np.stack([res[t][n] for t in inits]) for n in methods}          # (init, lead, farm) MW
-    pred = {n: p[..., keep].sum(-1) for n, p in predf.items()}
+    pred = {n: np.stack([res[t][n] for t in inits])[..., keep].sum(-1) for n in methods}   # (init, lead) MW
     pred.update({n: tab.loc[inits].to_numpy(float) for n, tab in tables.items()})
-    predf.update({n: arr[index.get_indexer(inits)] for n, (index, arr) in farm_tables.items()})
     methods = {**methods, **{n: None for n in tables}}
     vt = np.array(inits, dtype="datetime64[ns]")[:, None] + (np.asarray(LEADS, "int64") * 3_600_000_000_000).astype("timedelta64[ns]")
     obs_vt = total.reindex(pd.DatetimeIndex(vt.ravel())).to_numpy().reshape(N, L)
@@ -514,53 +377,6 @@ def main():
     out = HERE / f"power_{REGION}_regimes{'' if PLOT_METRIC == 'mae' else '_' + PLOT_METRIC}.png"
     fig.savefig(out, dpi=150)
     print(f"saved {out.relative_to(ROOT)}")
-
-    if SEASONS:
-        seasons = ["DJF", "MAM", "JJA", "SON"]
-        sea = pd.DatetimeIndex(vt.ravel()).month.to_numpy().reshape(N, L) % 12 // 3
-        share = [((sea == s) & ok).sum() / ok.sum() for s in range(len(seasons))]
-        print(f"\nBy season of the valid time, +3..+36 h: MAE % / bias MW")
-        print(f"  {'method':{w}s}  " + "  ".join(f"{lab:>15s}" for lab in seasons))
-        print(f"  {'share of cases':{w}s}  " + "  ".join(f"{s:15.1%}" for s in share))
-        for n in methods:
-            cells_txt = []
-            for s in range(len(seasons)):
-                e = err[n][(sea == s) & ok]
-                cells_txt.append(f"{np.abs(e).mean() / cap * 100:6.2f} / {e.mean():+6.0f}")
-            print(f"  {n:{w}s}  " + "  ".join(f"{c:>15s}" for c in cells_txt))
-
-        season_rows = []
-        fig, axs = plt.subplots(2, 2, figsize=(11, 7.5), sharex=True, layout="constrained")
-        for s, ax in enumerate(axs.ravel()):
-            m = (sea == s) & ok
-            for n in methods:
-                for k, h in enumerate(LEADS):
-                    e = err[n][m[:, k], k]
-                    season_rows.append({"season": seasons[s], "lead_h": h, "method": n, "n": e.size,
-                                        "mae_pct": np.abs(e).mean() / cap * 100,
-                                        "rmse_pct": np.sqrt((e ** 2).mean()) / cap * 100, "bias_MW": e.mean()})
-            print(f"\n{name} per lead, {seasons[s]}, % of {cap:.0f} MW")
-            print(f"  {'method':{w}s}  " + "  ".join(f"{h:>5d}h" for h in LEADS))
-            for n in methods:
-                v = [score(err[n][m[:, k], k]) for k in range(L)]
-                print(f"  {n:{w}s}  " + "  ".join(f"{x:6.2f}" for x in v))
-                ax.plot(LEADS, v, **style(n))
-            ax.set(title=f"{seasons[s]}  ({share[s]:.0%} of cases)", ylabel=f"{name} [% of {cap:.0f} MW]", xticks=LEADS)
-            ax.grid(alpha=0.3)
-        for ax in axs[1]:
-            ax.set_xlabel("lead time (h)")
-        axs[0, 0].legend(fontsize=7)
-        fig.suptitle(f"{REGION} total power by season of the valid time, test year")
-        out = HERE / f"power_{REGION}_seasons{'' if PLOT_METRIC == 'mae' else '_' + PLOT_METRIC}.png"
-        fig.savefig(out, dpi=150)
-        print(f"\nsaved {out.relative_to(ROOT)}")
-        write_csv(pd.DataFrame(season_rows), f"power_{REGION}_seasons", index=False)
-
-    if FARM_LEVEL:
-        farm_level(predf, obs, farms, keep, G, vt)
-    if STEP1_TEST:
-        fws = fleet.reindex(pd.DatetimeIndex(vt.ravel())).to_numpy().reshape(N, L)
-        step1_test(z, names, dates, cells, cap_cell, first, last, vt, pred, obs_vt, ok, cap, fws)
 
 
 if __name__ == "__main__":
