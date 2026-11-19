@@ -23,6 +23,10 @@ the window mean over [t-3h, t] (the observation's own window). Never on observed
 the outcome selects on it. Prints MAE (% of capacity), RMSE and bias
 (MW) per lead and pooled; saves verification/power_BE.png and power_BE_regimes.png.
 
+SEASONS splits the same cases on the season of the valid time (DJF, MAM, JJA, SON): prints MAE and bias
+per season, how much lower the direct head's MAE is than every other method's, and saves
+verification/power_BE_seasons.png.
+
 EXCLUDE drops farms from the total (e.g. ["Northwester2"], derated in the test year, see
 availability.py). Cell methods keep cf x the remaining farms' capacity in each cell, the same
 capacity-weighted split the target is built with.
@@ -55,6 +59,7 @@ MIN_BIN = 30
 LEADS = list(range(3, 37, 3))
 REGION = "BE"
 PLOT_METRIC = "mae"                              # per-lead table and figures: "mae" or "rmse"
+SEASONS = True                                   # also score per season of the valid time
 SAVE_DATA = True                                 # write every plotted/printed table as CSV to verification/data/
 EXCLUDE = []                                     # farm names as in farms.csv
 N_WORKERS = 8
@@ -377,6 +382,52 @@ def main():
     out = HERE / f"power_{REGION}_regimes{'' if PLOT_METRIC == 'mae' else '_' + PLOT_METRIC}.png"
     fig.savefig(out, dpi=150)
     print(f"saved {out.relative_to(ROOT)}")
+
+    if SEASONS:
+        seasons = ["DJF", "MAM", "JJA", "SON"]
+        sea = pd.DatetimeIndex(vt.ravel()).month.to_numpy().reshape(N, L) % 12 // 3
+        share = [((sea == q) & ok).sum() / ok.sum() for q in range(len(seasons))]
+        print(f"\nBy season of the valid time, +{LEADS[0]}..+{LEADS[-1]} h: MAE % / bias MW")
+        print(f"  {'method':{w}s}  " + "  ".join(f"{lab:>15s}" for lab in seasons))
+        print(f"  {'share of cases':{w}s}  " + "  ".join(f"{q:15.1%}" for q in share))
+        season_mae = {}
+        for n in methods:
+            season_mae[n] = [np.abs(err[n][(sea == q) & ok]).mean() / cap * 100 for q in range(len(seasons))]
+            bias = [err[n][(sea == q) & ok].mean() for q in range(len(seasons))]
+            print(f"  {n:{w}s}  " + "  ".join(f"{a:6.2f} / {b:+6.0f}" for a, b in zip(season_mae[n], bias)))
+        for ref in DIRECT:
+            print(f"\nMAE of {ref} relative to each method, per season: (1 - MAE {ref} / MAE method), %")
+            print(f"  {'method':{w}s}  " + "  ".join(f"{lab:>7s}" for lab in seasons))
+            for n in methods:
+                if n != ref:
+                    print(f"  {n:{w}s}  " + "  ".join(f"{100 * (1 - a / b):+7.1f}"
+                                                      for a, b in zip(season_mae[ref], season_mae[n])))
+
+        season_rows = []
+        fig, axs = plt.subplots(2, 2, figsize=(11, 7.5), sharex=True, layout="constrained")
+        for q, ax in enumerate(axs.ravel()):
+            m = (sea == q) & ok
+            for n in methods:
+                e = err[n][m]
+                season_rows.append({"season": seasons[q], "lead_h": "all", "method": n, "n": e.size,
+                                    "mae_pct": np.abs(e).mean() / cap * 100,
+                                    "rmse_pct": np.sqrt((e ** 2).mean()) / cap * 100, "bias_MW": e.mean()})
+                for k, h in enumerate(LEADS):
+                    e = err[n][m[:, k], k]
+                    season_rows.append({"season": seasons[q], "lead_h": h, "method": n, "n": e.size,
+                                        "mae_pct": np.abs(e).mean() / cap * 100,
+                                        "rmse_pct": np.sqrt((e ** 2).mean()) / cap * 100, "bias_MW": e.mean()})
+                ax.plot(LEADS, [score(err[n][m[:, k], k]) for k in range(L)], **style(n))
+            ax.set(title=f"{seasons[q]}  ({share[q]:.0%} of cases)", ylabel=f"{name} [% of {cap:.0f} MW]", xticks=LEADS)
+            ax.grid(alpha=0.3)
+        for ax in axs[1]:
+            ax.set_xlabel("lead time (h)")
+        axs[0, 0].legend(fontsize=7)
+        fig.suptitle(f"{REGION} total power by season of the valid time, test year")
+        out = HERE / f"power_{REGION}_seasons{'' if PLOT_METRIC == 'mae' else '_' + PLOT_METRIC}.png"
+        fig.savefig(out, dpi=150)
+        print(f"\nsaved {out.relative_to(ROOT)}")
+        write_csv(pd.DataFrame(season_rows), f"power_{REGION}_seasons", index=False)
 
 
 if __name__ == "__main__":
