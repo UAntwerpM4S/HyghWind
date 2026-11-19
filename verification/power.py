@@ -66,7 +66,7 @@ LEADS = list(range(3, 37, 3))
 REGION = "BE"
 PLOT_METRIC = "mae"                              # per-lead table and figures: "mae" or "rmse"
 SEASONS = True                                   # also print and plot the scores per season of the valid time
-SAVE_DATA = False                                # also write the plotted numbers as CSV to verification/data/
+SAVE_DATA = True                                 # write every plotted/printed table as CSV to verification/data/
 EXCLUDE = []                                     # farm names as in farms.csv
 FARM_LEVEL = False                               # also score each farm separately: power_<REGION>_farms.png
 STEP1_TEST = False                               # +3 h bias excess by CERRA direction and speed (see step1_test)
@@ -80,13 +80,23 @@ import paths  # noqa: E402
 
 POWERTRANSFORMER = {"Transformer (RegularWeather wind)": f"powertransformer/output/{PT_RUN}-narrow.nc",
                     "Transformer (Hybrid wind)": f"powertransformer/output/{PT_HYBRID}-narrow.nc"}
-STYLE = {                                # label -> (colour, line style, marker); unlisted methods get grey
+STYLE = {                                # colour = method, line style = wind source (solid hybrid, dashed RegularWeather)
     "Hybrid": ("tab:blue", "-", "D"),
-    "Power curve (Hybrid wind)": ("tab:blue", "--", "s"),
+    "Power curve (Hybrid wind)": ("black", "-", "x"),
     "Power curve (RegularWeather wind)": ("black", "--", "x"),
-    "Transformer (RegularWeather wind)": ("tab:red", "-", "^"),
-    "Transformer (Hybrid wind)": ("tab:red", "--", "v"),
+    "Transformer (Hybrid wind)": ("tab:red", "-", "^"),
+    "Transformer (RegularWeather wind)": ("tab:red", "--", "^"),
 }
+
+
+def write_csv(df, name, **kw):
+    """verification/data/<name>.csv when SAVE_DATA; returns nothing."""
+    if not SAVE_DATA:
+        return
+    out = HERE / "data"
+    out.mkdir(exist_ok=True)
+    df.to_csv(out / f"{name}.csv", float_format="%.4f", **kw)
+    print(f"saved data: {(out / name).relative_to(ROOT)}.csv")
 
 
 def to_180(lon):
@@ -262,8 +272,9 @@ def step1_test(z, names, dates, cells, cap_cell, first, last, vt, pred, obs_vt, 
     later = np.array(LEADS) >= 9
     names_m = list(pred)
     wid = max(len(n) for n in names_m)
+    rows = []
 
-    def table(title, groups, labels):
+    def table(title, by, groups, labels):
         print(f"\n+3 h excess (bias +3 h minus mean bias +9..+36 h, % of {cap:.0f} MW) by {title}")
         print(f"  {'':{wid}s}  " + "  ".join(f"{lab:>7s}" for lab in labels))
         n0 = [int((ok[:, 0] & (groups[:, 0] == g)).sum()) for g in range(len(labels))]
@@ -275,12 +286,14 @@ def step1_test(z, names, dates, cells, cap_cell, first, last, vt, pred, obs_vt, 
                 m0 = ok[:, 0] & (groups[:, 0] == g)
                 ml = ok[:, later] & (groups[:, later] == g)
                 vals.append((e[m0, 0].mean() - e[:, later][ml].mean()) / cap * 100 if m0.sum() >= 30 else np.nan)
+                rows.append({"by": by, "bin": labels[g], "method": n, "cases_3h": n0[g], "excess_pct": vals[-1]})
             print(f"  {n:{wid}s}  " + "  ".join(f"{x:+7.2f}" for x in vals))
 
-    table("CERRA 1000 hPa wind direction at the farms (from)", sec, sectors)
+    table("CERRA 1000 hPa wind direction at the farms (from)", "sector", sec, sectors)
     edges = STEP1_SPEED_EDGES
-    table("truth fleet ws100 (m/s)", spd,
+    table("truth fleet ws100 (m/s)", "ws100", spd,
           [f"{lo:g}-{hi:g}" if np.isfinite(hi) else f"{lo:g}+" for lo, hi in zip(edges[:-1], edges[1:])])
+    write_csv(pd.DataFrame(rows), f"power_{REGION}_step1", index=False)
 
 
 def farm_level(predf, obs, farms, keep, G, vt):
@@ -298,7 +311,7 @@ def farm_level(predf, obs, farms, keep, G, vt):
     def metric(e, axis=None):
         return np.sqrt(np.nanmean(e ** 2, axis)) if PLOT_METRIC == "rmse" else np.nanmean(np.abs(e), axis)
 
-    rows, bias_rows, lead_rows = [], [], []
+    rows, bias_rows, lead_rows, plotted = [], [], [], []
     for ax, i in zip(axs.ravel(), fi):
         farm, cap = farms.farm.iloc[i], float(farms.capacity_mw.iloc[i])
         y = obs[farm].reindex(vts).to_numpy(float).reshape(N, L)
@@ -313,6 +326,10 @@ def farm_level(predf, obs, farms, keep, G, vt):
                 lead_rows += [{"method": n, "farm": farm, "score": s, **dict(zip(LEADS, v / cap * 100))}
                               for s, v in (("bias", np.nanmean(e, 0)), (PLOT_METRIC, metric(e, 0)))]
             ax.plot(LEADS, metric(e, 0) / cap * 100, **style(n))
+            plotted += [{"farm": farm, "method": n, "lead_h": h, "n": int(ok[:, k].sum()),
+                         "mae_pct": np.nanmean(np.abs(e[:, k])) / cap * 100,
+                         "rmse_pct": np.sqrt(np.nanmean(e[:, k] ** 2)) / cap * 100,
+                         "bias_pct": np.nanmean(e[:, k]) / cap * 100} for k, h in enumerate(LEADS)]
         rows.append(row)
         bias_rows.append(bias)
         ax.set_title(f"{farm}, {cap:.0f} MW, {row['shared %']:.0f}% in shared cells", fontsize=8)
@@ -342,10 +359,9 @@ def farm_level(predf, obs, farms, keep, G, vt):
             lead_table = pd.DataFrame(lead_rows).set_index(["method", "score", "farm"]).sort_index()
             print(f"\nPer farm and lead, the direct head(s): bias and {PLOT_METRIC.upper()} in % of the farm's capacity")
             print(lead_table.round(2).to_string())
-    if SAVE_DATA:
-        (HERE / "data").mkdir(exist_ok=True)
-        table.to_csv(HERE / "data" / f"power_{REGION}_farms.csv", float_format="%.4f")
-        bias_table.to_csv(HERE / "data" / f"power_{REGION}_farms_bias.csv", float_format="%.4f")
+    write_csv(table, f"power_{REGION}_farms")
+    write_csv(bias_table, f"power_{REGION}_farms_bias")
+    write_csv(pd.DataFrame(plotted), f"power_{REGION}_farms_leads", index=False)     # the figure, every method
     print(f"\nsaved {out.relative_to(ROOT)}")
 
 
@@ -447,6 +463,17 @@ def main():
             cells_txt.append(f"{np.abs(e).mean() / cap * 100:6.2f} / {e.mean():+6.0f}")
         print(f"  {n:{w}s}  " + "  ".join(f"{c:>15s}" for c in cells_txt))
 
+    summary = []                                       # Table 2: pooled over leads, overall and per regime
+    for window, wsel in (("3-33", np.array(LEADS) <= 33), ("3-36", np.array(LEADS) <= 36)):
+        for n in methods:
+            for g, lab in [(None, "all"), *enumerate(labels)]:
+                m = ok[:, wsel] if g is None else ((reg == g) & ok)[:, wsel]
+                e = err[n][:, wsel][m]
+                summary.append({"leads_h": window, "regime": lab, "method": n, "n": e.size,
+                                "share": m.sum() / ok[:, wsel].sum(), "mae_pct": np.abs(e).mean() / cap * 100,
+                                "rmse_pct": np.sqrt((e ** 2).mean()) / cap * 100, "bias_MW": e.mean()})
+    write_csv(pd.DataFrame(summary), f"power_{REGION}_summary", index=False)
+
     def score(e):
         e = e[np.isfinite(e)]
         return (np.sqrt((e ** 2).mean()) if PLOT_METRIC == "rmse" else np.abs(e).mean()) / cap * 100
@@ -502,9 +529,16 @@ def main():
                 cells_txt.append(f"{np.abs(e).mean() / cap * 100:6.2f} / {e.mean():+6.0f}")
             print(f"  {n:{w}s}  " + "  ".join(f"{c:>15s}" for c in cells_txt))
 
+        season_rows = []
         fig, axs = plt.subplots(2, 2, figsize=(11, 7.5), sharex=True, layout="constrained")
         for s, ax in enumerate(axs.ravel()):
             m = (sea == s) & ok
+            for n in methods:
+                for k, h in enumerate(LEADS):
+                    e = err[n][m[:, k], k]
+                    season_rows.append({"season": seasons[s], "lead_h": h, "method": n, "n": e.size,
+                                        "mae_pct": np.abs(e).mean() / cap * 100,
+                                        "rmse_pct": np.sqrt((e ** 2).mean()) / cap * 100, "bias_MW": e.mean()})
             print(f"\n{name} per lead, {seasons[s]}, % of {cap:.0f} MW")
             print(f"  {'method':{w}s}  " + "  ".join(f"{h:>5d}h" for h in LEADS))
             for n in methods:
@@ -520,6 +554,7 @@ def main():
         out = HERE / f"power_{REGION}_seasons{'' if PLOT_METRIC == 'mae' else '_' + PLOT_METRIC}.png"
         fig.savefig(out, dpi=150)
         print(f"\nsaved {out.relative_to(ROOT)}")
+        write_csv(pd.DataFrame(season_rows), f"power_{REGION}_seasons", index=False)
 
     if FARM_LEVEL:
         farm_level(predf, obs, farms, keep, G, vt)
