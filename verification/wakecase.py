@@ -66,6 +66,10 @@ SPEED_EDGES = list(range(0, 21)) + [np.inf]            # SPEED: m/s bins of farm
 SPEED_MIN_N = 100                                      # SPEED: fewer cases -> not drawn, blank in the sector table
 
 SECTORS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+SECTOR_STYLE = {                                       # SPEED plot: Okabe-Ito colours (colour-blind safe) + distinct markers
+    "N": ("#E69F00", "o"), "NE": ("#56B4E9", "s"), "E": ("#009E73", "^"), "SE": ("#D55E00", "v"),
+    "S": ("#0072B2", "D"), "SW": ("#CC79A7", "P"), "W": ("#B8A200", "X"), "NW": ("#882255", "*"),
+}
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -213,9 +217,13 @@ def speed_bins(z, names, dates, lon, lat, be, box, in_box):
     ax2.set_ylabel("share of cases")
     ax.set_zorder(ax2.get_zorder() + 1)
     ax.patch.set_visible(False)
-    for s, c in zip(range(S), plt.cm.twilight(np.linspace(0, 1, S, endpoint=False))):
+    for s in range(S):                              # colour-blind safe: Okabe-Ito colours, plus a marker and an end label each
         m = n[s] >= SPEED_MIN_N
-        ax.plot(mid[m], d_sb[s, m], "-", c=c, lw=1, alpha=0.8, label=f"farms, from {SECTORS[s]}")
+        c, mk = SECTOR_STYLE[SECTORS[s]]
+        ax.plot(mid[m], d_sb[s, m], "-", c=c, marker=mk, ms=4, lw=1.2, label=f"farms, from {SECTORS[s]}")
+        if m.any():
+            ax.annotate(SECTORS[s], (mid[m][-1], d_sb[s, m][-1]), xytext=(4, 0), textcoords="offset points",
+                        va="center", fontsize=7, color=c)
     ax.plot(mid[ok], d_b[ok], "o-k", lw=2, label="farms, all directions")
     ax.plot(mid[ok], d_box[ok], "s--", c="0.4", lw=1.5, label="whole box, all directions")
     ax.axhline(0, c="k", lw=0.6)
