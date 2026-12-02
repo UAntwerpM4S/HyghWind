@@ -1,7 +1,9 @@
-# Wx25CF300NoForcing with capacityfactor weight 0: the no-power control. Identical config otherwise,
-# warm-started from the same RegularWeather pretrain checkpoint (by_time, step 150000):
-#   python training/train.py Wx25CF0NoForcing finetune --warm-start <RegularWeather pretrain checkpoint>
-# Weather vs Wx25CF300NoForcing: the power gradient alone. Weather vs RegularWeather: the loss change alone.
+# HyghWind: the RegularWeather pretrain (BaseWeather) fine-tuned on weather AND the capacity factor of the
+# wind farms, a diagnostic output read from the stock decoder like every other variable. Huber loss on the
+# weather (BaseWeather weights x0.25, ws10/ws100 x0.5), MAE on the capacity factor (weight 300).
+# The pretrain has no capacity-factor output, so its checkpoint first gets that row added:
+#   python training/add_output_row.py <RegularWeather pretrain checkpoint>
+#   python training/train.py HyghWind finetune --warm-start <the checkpoint that wrote>
 defaults:
   - _self_
 
@@ -377,8 +379,8 @@ diagnostics:
       log_model: false
       save_dir: null
       tracking_uri: "file:${system.output.root}/${system.output.logs.root}/${system.output.logs.mlflow}"
-      experiment_name: Wx25CF0NoForcing_finetune
-      project_name: Wx25CF0NoForcing
+      experiment_name: HyghWind_finetune
+      project_name: HyghWind
       system: true
       terminal: true
       run_name: null
@@ -449,9 +451,7 @@ model:
     layer_kernels: ${model.layer_kernels}
 
   decoder:
-    _target_: cf_head.WeatherExtractorCFHeadGraphTransformerBackwardMapper
-    cf_index: 54
-    cf_hidden: 128
+    _target_: anemoi.models.layers.mapper.GraphTransformerBackwardMapper
     trainable_size: ${model.trainable_parameters.hidden2data}
     sub_graph_edge_attributes: ${model.attributes.edges}
     num_chunks: 1
@@ -573,7 +573,7 @@ training:
       _target_: anemoi.training.losses.scalers.GeneralVariableLossScaler
       weights:
         default: 0
-        capacityfactor: 0
+        capacityfactor: 300
 
     pressure_level:
       _target_: anemoi.training.losses.scalers.ReluVariableLevelScaler

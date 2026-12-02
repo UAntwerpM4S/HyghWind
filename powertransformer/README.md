@@ -21,9 +21,12 @@ context. Trained once, no retraining per run. HyghWind version of WindPowerTrans
 ```bash
 python powertransformer/build_cerra_cells.py      # -> powertransformer/cerra_cells_BE.nc
 python powertransformer/train.py                  # -> powertransformer/checkpoints/base.pt
-python powertransformer/apply.py RegularWeather   # -> powertransformer/output/RegularWeather-e019-base.nc
-python powertransformer/apply.py /path/to/old/forecasts
+python powertransformer/train.py narrow           # -> powertransformer/checkpoints/narrow.pt, the paper's model
+python powertransformer/apply.py RegularWeather narrow   # TF-RW -> powertransformer/output/RegularWeather-e019-narrow.nc
+python powertransformer/apply.py HyghWind narrow         # TF-HW -> powertransformer/output/HyghWind-e019-narrow.nc
 ```
+
+The paper's Transformer is `narrow` (32 channels); `verification/power.py` reads its two outputs.
 
 ## Ablation
 
@@ -65,3 +68,15 @@ results were reported on) and +3 … +36 h, with RMSE, bias and the MAE per lead
   copied unchanged in arithmetic (`model.py`), and the checkpoint carries the standardisation
   statistics and cell geometry.
 - An init whose 36 h window crosses the train/val boundary is excluded from both splits.
+
+## Trained on forecasts: `fctier.py`
+
+The control of the paper's Section 4.1: the same narrow model trained on RegularWeather's
+out-of-sample *forecast* wind of the test year (split by init into train / val / test), and, with
+`cerra`, on CERRA wind at exactly the same valid times. It scores the BE total against every method
+in `verification/data/power_BE_cases.csv`, so run `verification/power.py` first.
+
+```bash
+python powertransformer/fctier.py              # forecast-trained
+python powertransformer/fctier.py cerra        # the same splits on CERRA wind
+```

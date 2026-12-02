@@ -10,13 +10,13 @@ published models were trained in. Both files are verbatim exports.
 
 ## Versions that are not negotiable
 
-`training/lib/cf_head.py` and `training/lib/rollout_tasks.py` subclass anemoi internals that moved in
+`training/masked_forecaster.py` and `training/combined_loss.py` subclass anemoi internals that moved in
 later releases. A newer anemoi does not fail at import; it fails inside the first training step.
 
 | package | version | why |
 |---|---|---|
-| anemoi-training | **0.8.1** | `rollout_tasks` overrides `GraphForecaster._rollout_step` |
-| anemoi-models | **0.11.2** | `cf_head` subclasses `GraphTransformerBackwardMapper` |
+| anemoi-training | **0.8.1** | `masked_forecaster` overrides `GraphForecaster._rollout_step`; `combined_loss` subclasses `CombinedLoss` |
+| anemoi-models | **0.11.2** | the imputer and NaN-mask internals `masked_forecaster` relies on |
 | anemoi-graphs | 0.8.1 | |
 | anemoi-datasets | 0.5.34 | |
 | python | 3.12.13 | |
@@ -52,8 +52,8 @@ assert anemoi.training.__version__.startswith("0.8.1")
 assert anemoi.models.__version__.startswith("0.11.2")
 assert zarr.__version__.startswith("2.")
 assert numpy.__version__.startswith("1.")
-from anemoi.models.models.encoder_processor_decoder import AnemoiModelEncProcDec  # cf_head base
-from anemoi.training.train.tasks import GraphForecaster                           # rollout_tasks base
+from anemoi.training.train.tasks import GraphForecaster   # masked_forecaster base
+from anemoi.training.losses import CombinedLoss            # combined_loss base
 ```
 
 If this passes, the custom modules will load. If it fails, they would have failed forty minutes into

@@ -12,7 +12,7 @@ Turns the gridded power target into anemoi datasets and joins it onto the weathe
 | `cerra_weather.yaml` | `cerra_xy_zarr` | weather only — rebuild from scratch, not run by default |
 | `era5_weather.yaml` | `era5_xy_zarr` | weather only — rebuild from scratch, not run by default |
 
-Both runs, Wx25CF300NoForcing and the RegularWeather control, read the same `cerra_power` /
+Every run (RegularWeather, HyghWind, HyghWindControl) reads the same `cerra_power` /
 `era5_power` pair; each drops the variables it does not use in its training config.
 
 ## Running

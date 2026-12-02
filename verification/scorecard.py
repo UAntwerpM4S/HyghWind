@@ -2,12 +2,11 @@
 """Weather scorecard on the test year: RMSE per variable and lead, whole domain and Belgian farm cells.
 
     python verification/scorecard.py RegularWeather                 # absolute RMSE
-    python verification/scorecard.py Wx25CF300NoForcing RegularWeather   # skill of the first against the last
+    python verification/scorecard.py HyghWind RegularWeather        # skill of the first against the last
     python verification/scorecard.py RegularWeather /path/to/old/forecasts
 
 A run name reads inference/<run>/test/<epoch>/ (exactly one epoch folder); a folder path reads the
-forecast_*.nc in that folder, labelled <parent>/<folder>; a folder written by inference/reduce.py is
-scored from its stored error sums, the same numbers. With several runs only
+forecast_*.nc in that folder, labelled <parent>/<folder>. With several runs only
 the inits every run has are scored, so the comparison is paired. Truth is CERRA (cerra_power).
 
     skill = RMSE_run / RMSE_reference - 1        negative = run better
@@ -40,7 +39,7 @@ REGION = "BE"                    # farm cells scored besides the domain: "BE", "
 N_WORKERS = 8
 CLIP = 0.10                      # colour limit of the skill heatmap, +-10 %
 PRINT_LEADS = [3, 12, 24, 36]
-SAVE_DATA = False                # also write every RMSE as CSV to verification/data/
+SAVE_DATA = True                 # also write every RMSE as CSV to verification/data/
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -105,26 +104,6 @@ def rmse(run_files, names, truth_path, t2f, be):
     return res
 
 
-def is_reduced(path):
-    with xr.open_dataset(path) as f:
-        return "sse" in f
-
-
-def rmse_reduced(run_files, names):
-    """RMSE from inference/reduce.py's per-init sums, the same sums score_block adds up."""
-    groups = {"BE": ["BE farm cells"], "UK": ["UK farm cells"], "all": ["BE farm cells", "UK farm cells"]}[REGION]
-    sse = n = 0.0
-    for nm in names:
-        with xr.open_dataset(run_files[nm]) as f:
-            sel = dict(score_variable=VARS, score_lead=LEADS)
-            sse = sse + f.sse.sel(**sel).values
-            n = n + f.n.sel(**sel).values
-            order = list(f.score_group.values)
-    region = [order.index(g) for g in groups]
-    return {"domain": pd.DataFrame(np.sqrt(sse.sum(-1) / n.sum(-1)), index=VARS, columns=LEADS),
-            REGION: pd.DataFrame(np.sqrt(sse[..., region].sum(-1) / n[..., region].sum(-1)), index=VARS, columns=LEADS)}
-
-
 def heatmaps(ax_row, skill, title):
     kw = dict(cmap="RdBu_r", vmin=-CLIP, vmax=CLIP, aspect="auto", interpolation="nearest")
     im = None
@@ -157,29 +136,23 @@ def main():
         print(f"{r}: {d}, {len(f)} forecasts")
     print(f"scoring {len(names)} inits common to all runs, leads +{LEADS[0]}..+{LEADS[-1]} h\n")
 
-    reduced = {r: is_reduced(f[names[0]]) for r, (d, f) in found.items()}
-    full = [r for r in runs if not reduced[r]]
-    if full:
-        truth = open_dataset(k["cerra_power"])
-        tlat, tlon = np.asarray(truth.latitudes, float), to_180(truth.longitudes)
-        with xr.open_dataset(found[full[0]][1][names[0]]) as f:
-            flat, flon = np.asarray(f.latitude.values, float), to_180(f.longitude.values)
-        dist, t2f = cKDTree(np.c_[flon, flat]).query(np.c_[tlon, tlat], k=1)
-        assert flat.size == tlat.size and dist.max() < 1e-4, "forecast grid != CERRA grid"
+    truth = open_dataset(k["cerra_power"])
+    tlat, tlon = np.asarray(truth.latitudes, float), to_180(truth.longitudes)
+    with xr.open_dataset(found[runs[0]][1][names[0]]) as f:
+        flat, flon = np.asarray(f.latitude.values, float), to_180(f.longitude.values)
+    dist, t2f = cKDTree(np.c_[flon, flat]).query(np.c_[tlon, tlat], k=1)
+    assert flat.size == tlat.size and dist.max() < 1e-4, "forecast grid != CERRA grid"
 
-        farms = pd.read_csv(ROOT / "data" / "power" / "farms.csv")
-        tt = pd.read_csv(ROOT / "data" / "power" / "turbines.csv")
-        tt = tt if REGION == "all" else tt[tt.farm.isin(farms[farms.region == REGION].farm)]
-        coslat = np.cos(np.radians(tlat.mean()))
-        _, cell = cKDTree(np.c_[tlon * coslat, tlat]).query(
-            np.c_[to_180(tt.longitude) * coslat, tt.latitude.to_numpy()], k=1)
-        be = np.unique(cell)
-        print(f"regions: domain {tlat.size} cells, {REGION} {be.size} farm cells\n")
-    if any(reduced.values()):
-        print(f"from inference/reduce.py sums: {', '.join(r for r in runs if reduced[r])}\n")
+    farms = pd.read_csv(ROOT / "data" / "power" / "farms.csv")
+    tt = pd.read_csv(ROOT / "data" / "power" / "turbines.csv")
+    tt = tt if REGION == "all" else tt[tt.farm.isin(farms[farms.region == REGION].farm)]
+    coslat = np.cos(np.radians(tlat.mean()))
+    _, cell = cKDTree(np.c_[tlon * coslat, tlat]).query(
+        np.c_[to_180(tt.longitude) * coslat, tt.latitude.to_numpy()], k=1)
+    be = np.unique(cell)
+    print(f"regions: domain {tlat.size} cells, {REGION} {be.size} farm cells\n")
 
-    scores = {r: rmse_reduced(found[r][1], names) if reduced[r] else rmse(found[r][1], names, k["cerra_power"], t2f, be)
-              for r in runs}
+    scores = {r: rmse(found[r][1], names, k["cerra_power"], t2f, be) for r in runs}
     pd.set_option("display.width", 200)
     for r in runs:
         for reg in ("domain", REGION):

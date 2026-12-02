@@ -2,14 +2,14 @@
 """Launch one training stage: training/RUN/STAGE.yaml, output in training/RUN/STAGE/.
 
     python training/train.py RegularWeather pretrain
-    python training/train.py Wx25CF300NoForcing finetune --warm-start <pretrain checkpoint>
-    python training/train.py Wx25CF300NoForcing finetune --warm-start <pretrain checkpoint> --seed 2
+    python training/train.py RegularWeather finetune --warm-start <pretrain checkpoint>
+    python training/train.py HyghWind finetune --warm-start <pretrain checkpoint>+capacityfactor.ckpt
 
 Seed 1 (the default) writes to training/RUN/STAGE/; any other seed to training/RUN/STAGE_sSEED/,
 which must not exist yet. Fills the config's "@key@" paths (paths.locations(), plus run_root and warm_start), writes the
 resolved config to training/RUN/STAGE/logs/config.yaml, and replaces this process with
 anemoi-training. The environment it sets is part of the recipe: this directory on PYTHONPATH
-(cf_head, combined_loss, masked_forecaster), the seed, and mlflow's file store.
+(combined_loss, masked_forecaster), the seed, and mlflow's file store.
 """
 
 import argparse

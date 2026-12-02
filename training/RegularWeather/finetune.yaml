@@ -271,7 +271,7 @@ dataloader:
 
   training:
     dataset: ${dataloader.dataset.dataset}
-    start: "2020-01-01"            # = the Wx25CF300 fine-tune window
+    start: "2020-01-01"            # = the HyghWind fine-tune window
     end: "2024-01-31"
     frequency: ${data.frequency}
     drop: []

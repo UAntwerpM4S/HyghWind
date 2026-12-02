@@ -47,11 +47,11 @@ import xarray as xr
 import zarr
 from scipy.spatial import cKDTree
 
-DIRECT = {"HyghWind": "Wx25CF300NoForcing"}
+DIRECT = {"HyghWind": "HyghWind"}
 CURVE = {"Power curve (RegularWeather wind)": "RegularWeather",
-         "Power curve (HyghWind wind)": "Wx25CF300NoForcing"}
+         "Power curve (HyghWind wind)": "HyghWind"}
 PT_RUN = "RegularWeather-e019"           # forecasts the power transformer was applied to (benchmark)
-PT_HYBRID = "Wx25CF300NoForcing-e019"    # ... and to HyghWind's wind (missing file = skipped)
+PT_HYBRID = "HyghWind-e019"              # ... and to HyghWind's wind (missing file = skipped)
 CURVE_FIT = ("2020-01-01 00:00", "2024-01-31 21:00")
 REGIMES = [0.0, 4.5, 8.0, 12.0, np.inf]          # m/s, truth fleet ws100
 BIN_WIDTH = 0.5

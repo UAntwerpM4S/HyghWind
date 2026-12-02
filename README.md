@@ -8,8 +8,9 @@ The target is the Belgian Offshore Zone; farms in the United Kingdom supply auxi
 signal.
 
 This repository builds three things from raw data: the gridded power target, the model, and the
-verification. It trains two lineages — the hybrid power model and a weather-only control that is
-identical in every other respect.
+verification. From one weather pre-training it fine-tunes RegularWeather (weather only), HyghWind
+(weather and wind power, the capacity factor read out by the stock decoder like any other variable)
+and HyghWindControl (HyghWind with the power weight set to 0).
 
 ---
 
@@ -43,11 +44,12 @@ identical in every other respect.
                                       │
                             graphs/graph.yaml ──► HyghWindgraph.pt
                                       │
-        training/train.py <run> {pretrain,finetune}
+        training/train.py RegularWeather {pretrain,finetune}
+        training/add_output_row.py + train.py {HyghWind,HyghWindControl} finetune
                                       │
-        inference/forecast.py <checkpoint> {validation,test} ──► forecast_*.nc
+        inference/forecast.py <final-epoch checkpoint> test ──► forecast_*.nc
                                       │
-         verification/validate.py <runs>  ──► chosen epoch ──► test forecasts
+        powertransformer/  (TF-RW, TF-HW)      verification/  ──► the paper's tables and figures
 ```
 
 Stages run in that order. The dataset recipes live in `data/Anemoidatasets/`. `download/` and
@@ -116,8 +118,16 @@ and `data/power/boz_coordinates/` — are tracked explicitly.
 
 ---
 
-## Status
+## Layout
 
-Under construction. Built so far: `environment/`, `data/power/`, `data/Anemoidatasets/`, `graphs/`,
-`training/`, `inference/`, `verification/` (validate, scorecard), `powertransformer/`, `tests/`.
-Still to come: test-year power verification.
+| folder | |
+|---|---|
+| `environment/` | the conda environment the models were trained in |
+| `data/power/` | the power observations, turbine positions and farm metadata (Appendix A) |
+| `data/Anemoidatasets/` | the anemoi dataset recipes |
+| `graphs/` | the encoder–processor–decoder graph (Fig. 4) |
+| `training/` | the configs and the few custom training modules |
+| `inference/` | test-year forecasts |
+| `powertransformer/` | the wind-to-power Transformer benchmark |
+| `verification/` | every score and figure of the paper |
+| `tests/` | checks of the custom training code |

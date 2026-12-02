@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Throwaway check: the power transformer trained on RegularWeather's out-of-sample FORECAST wind.
+"""The power transformer trained on RegularWeather's out-of-sample FORECAST wind (paper, Section 4.1).
 
     python powertransformer/fctier.py              # INPUT = "forecast"
     python powertransformer/fctier.py cerra        # control: CERRA analysis wind, same inits and splits

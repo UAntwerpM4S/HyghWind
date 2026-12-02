@@ -1,8 +1,7 @@
-# ABLATION (temporary): Wx25CF300NoForcing with the capacityfactor head reduced to its linear readout
-# (no private MLP; cf_head_linear.py in this folder). Everything else identical. Warm-started from the
-# RegularWeather pretrain, as HyghWind:
-#   python training/train.py Wx25CF300LinearHead finetune --warm-start <RegularWeather pretrain checkpoint>
-# Power vs Wx25CF300NoForcing: what the MLP branch buys. Steps and removal: README.md in this folder.
+# HyghWindControl: HyghWind with capacity-factor weight 0, everything else identical. Weather vs HyghWind:
+# what the power objective changes; weather vs RegularWeather: what the loss change alone does.
+#   python training/add_output_row.py <RegularWeather pretrain checkpoint>      (once, shared with HyghWind)
+#   python training/train.py HyghWindControl finetune --warm-start <the checkpoint that wrote>
 defaults:
   - _self_
 
@@ -378,8 +377,8 @@ diagnostics:
       log_model: false
       save_dir: null
       tracking_uri: "file:${system.output.root}/${system.output.logs.root}/${system.output.logs.mlflow}"
-      experiment_name: Wx25CF300LinearHead_finetune
-      project_name: Wx25CF300LinearHead
+      experiment_name: HyghWindControl_finetune
+      project_name: HyghWindControl
       system: true
       terminal: true
       run_name: null
@@ -450,8 +449,7 @@ model:
     layer_kernels: ${model.layer_kernels}
 
   decoder:
-    _target_: Wx25CF300LinearHead.cf_head_linear.LinearCFHeadGraphTransformerBackwardMapper
-    cf_index: 54
+    _target_: anemoi.models.layers.mapper.GraphTransformerBackwardMapper
     trainable_size: ${model.trainable_parameters.hidden2data}
     sub_graph_edge_attributes: ${model.attributes.edges}
     num_chunks: 1
@@ -573,7 +571,7 @@ training:
       _target_: anemoi.training.losses.scalers.GeneralVariableLossScaler
       weights:
         default: 0
-        capacityfactor: 300
+        capacityfactor: 0
 
     pressure_level:
       _target_: anemoi.training.losses.scalers.ReluVariableLevelScaler
