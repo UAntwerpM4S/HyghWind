@@ -77,8 +77,7 @@ Then follow the stage READMEs in pipeline order.
 | Boundary weather | ERA5, Copernicus CDS | Copernicus licence |
 | Belgian power | ENTSO-E Transparency Platform, `psr_type=B18` | ENTSO-E terms; needs a free security token |
 | UK power | Nøst (2025), Dryad [doi:10.5061/dryad.w6m905qzk](https://doi.org/10.5061/dryad.w6m905qzk) | CC0 |
-| UK turbine positions | OpenStreetMap, via Overpass | ODbL |
-| Belgian turbine positions | supplied by a colleague, in `data/power/boz_coordinates/` | — |
+
 
 The UK power data originates from Elexon BMRS *Actual Generation Output Per Generation Unit (B1610)*.
 Its licence requires the attribution: **Contains BMRS data © Elexon Limited copyright and database
