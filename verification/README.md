@@ -7,10 +7,10 @@ drawn from those CSVs.
 
 | script | paper |
 |---|---|
-| `power.py` | Table 2, Figs. 6 and 7 |
+| `power.py` | Table 3, Figs. 6 and 7 |
 | `scorecard.py` | Fig. 8 |
-| `biasring.py` | Fig. 9b |
-| `wakecase.py SPEED` | Fig. 9a |
+| `biasring.py` | Fig. 9a |
+| `wakecase.py SPEED` | Fig. 9b |
 | `wakecase.py ALL` | Fig. 10 |
 | `availability.py` | Appendix A |
 

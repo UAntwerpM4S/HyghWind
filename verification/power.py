@@ -331,7 +331,7 @@ def main():
             cells_txt.append(f"{np.abs(e).mean() / cap * 100:6.2f} / {e.mean():+6.0f}")
         print(f"  {n:{w}s}  " + "  ".join(f"{c:>15s}" for c in cells_txt))
 
-    summary = []                                       # Table 2: pooled over all leads, overall and per regime
+    summary = []                                       # Table 3: pooled over all leads, overall and per regime
     for window, wsel in ((f"{LEADS[0]}-{LEADS[-1]}", np.ones(len(LEADS), bool)),):
         for n in methods:
             for g, lab in [(None, "all"), *enumerate(labels)]:

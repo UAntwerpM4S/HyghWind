@@ -11,7 +11,7 @@ file aggregate_power.py reads, plus the hourly values beside it for reference.
 
 Needs a free ENTSO-E security token (https://transparency.entsoe.eu, "Web API Security Token")
 in token.txt at the repo root (gitignored), and `pip install entsoe-py`.
-    python download/entsoe_be.py
+    python data/download/entsoe_be.py
 """
 
 import time
@@ -21,7 +21,7 @@ import pandas as pd
 from entsoe import EntsoePandasClient
 from entsoe.exceptions import InvalidPSRTypeError, NoMatchingDataError
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 OUT_DIR = ROOT / "data" / "power" / "observations" / "be"
 TOKEN = ROOT / "token.txt"
 

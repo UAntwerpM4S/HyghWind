@@ -8,11 +8,11 @@ Writes into `raw_cerra` (paths.yaml):
   cerra_height_YYYY_MM.grib              wind speed and direction at 50/100/150/200 m
 
 Three-hourly analyses (00, 03, ..., 21 UTC), full CERRA domain: the CDS offers no area
-selection for CERRA, so the crop happens in zarr/make_cerra_zarr.py. Files that already
+selection for CERRA, so the crop happens in data/zarr/make_cerra_zarr.py. Files that already
 exist are skipped, so an interrupted run can simply be restarted.
 
 Needs a CDS account and ~/.cdsapirc (https://cds.climate.copernicus.eu/how-to-api).
-    python download/cerra.py
+    python data/download/cerra.py
 """
 
 import calendar
@@ -22,7 +22,7 @@ from pathlib import Path
 
 import cdsapi
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import paths  # noqa: E402
 
 RAW_DIR = paths.load()["raw_cerra"]

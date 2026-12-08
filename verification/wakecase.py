@@ -2,7 +2,7 @@
 """HyghWind minus RegularWeather 100 m wind, by CERRA wind direction and speed at the BE farms (Figs. 9a, 10).
 
     python verification/wakecase.py ALL       # per wind direction: maps around the farms (Fig. 10)
-    python verification/wakecase.py SPEED     # per wind direction and speed at the farm cells (Fig. 9a)
+    python verification/wakecase.py SPEED     # per wind direction and speed at the farm cells (Fig. 9b)
 
 Every test-year forecast of both runs, at every lead in LEADS, is one case, sorted by the CERRA wind
 at its valid time, averaged over the 15 BE farm cells: the direction it blows FROM, one of eight 45-deg

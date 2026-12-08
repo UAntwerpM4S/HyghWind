@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Monthly CERRA GRIB files -> one zarr on the native Lambert (y, x) grid.
 
-Reads the files download/cerra.py writes into `raw_cerra` and writes `cerra_xy_zarr` (paths.yaml),
+Reads the files data/download/cerra.py writes into `raw_cerra` and writes `cerra_xy_zarr` (paths.yaml),
 which data/Anemoidatasets/cerra_weather.yaml turns into the anemoi dataset. The grid is cropped
 to the (y, x) envelope of 46-60 N, 11 W-10 E.
 
@@ -10,7 +10,7 @@ ws100, wdir100 (100 m); orog, lsm (static). The humidity conversion r -> q, the 
 sine/cosine and the unit changes happen in the recipe, not here.
 
 Overwrites an existing output. Months with a missing GRIB file are skipped with a warning.
-    python zarr/make_cerra_zarr.py
+    python data/zarr/make_cerra_zarr.py
 """
 
 import glob
@@ -24,7 +24,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import paths  # noqa: E402
 
 CFG = paths.load()

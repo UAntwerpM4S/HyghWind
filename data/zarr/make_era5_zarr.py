@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Monthly ERA5 GRIB files -> one zarr on the regular lat/lon grid.
 
-Reads the files download/era5.py writes into `raw_era5` and writes `era5_xy_zarr` (paths.yaml),
+Reads the files data/download/era5.py writes into `raw_era5` and writes `era5_xy_zarr` (paths.yaml),
 which data/Anemoidatasets/era5_weather.yaml turns into the anemoi boundary dataset. The grid is
 cropped to 40-66 N, 17 W-16 E, with longitudes in [-180, 180].
 
@@ -9,7 +9,7 @@ Variables: sp, msl, u10, v10, t2m, mcc, u100, v100 (single levels); z, t, u, v, 
 levels); z_sfc, lsm (static). Wind speed and direction are derived in the recipe, not here.
 
 Overwrites an existing output.
-    python zarr/make_era5_zarr.py
+    python data/zarr/make_era5_zarr.py
 """
 
 import shutil
@@ -21,7 +21,7 @@ import numpy as np
 import xarray as xr
 import zarr
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import paths  # noqa: E402
 
 CFG = paths.load()

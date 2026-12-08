@@ -28,11 +28,11 @@ pip install cdsapi entsoe-py
 ## Running
 
 ```bash
-python download/cerra.py        # 2015-01 .. 2025-07, three-hourly; the slowest step by far
-python download/era5.py         # same period, 35-70 N, 25 W-25 E
-python download/entsoe_be.py    # 2020-01 .. 2025-07
+python data/download/cerra.py        # 2015-01 .. 2025-07, three-hourly; the slowest step by far
+python data/download/era5.py         # same period, 35-70 N, 25 W-25 E
+python data/download/entsoe_be.py    # 2020-01 .. 2025-07
 ```
 
 The two CDS scripts skip files that already exist, so an interrupted run can be restarted. Then
-`zarr/` turns the GRIB files into the inputs of `data/Anemoidatasets/cerra_weather.yaml` and
+`data/zarr/` turns the GRIB files into the inputs of `data/Anemoidatasets/cerra_weather.yaml` and
 `era5_weather.yaml`.

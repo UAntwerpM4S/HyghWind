@@ -19,7 +19,7 @@ and HyghWindControl (HyghWind with the power weight set to 0).
 ```
   CERRA                      ERA5                      POWER
   ─────                      ────                      ─────                   in data/power/
-  download/cerra.py          download/era5.py          ENTSO-E per unit        (Belgium)
+  download/cerra.py          download/era5.py          download/entsoe_be.py   (Belgium)
         │ raw GRIB                 │ raw GRIB          Dryad doi:…w6m905qzk    (UK)
         ▼                          ▼                         │
   zarr/make_cerra_zarr.py    zarr/make_era5_zarr.py    aggregate_power.py
@@ -52,8 +52,8 @@ and HyghWindControl (HyghWind with the power weight set to 0).
         powertransformer/  (TF-RW, TF-HW)      verification/  ──► the paper's tables and figures
 ```
 
-Stages run in that order. The dataset recipes live in `data/Anemoidatasets/`. `download/` and
-`zarr/` are only needed to build the weather datasets from scratch; see **Reusing existing weather
+Stages run in that order. The data steps (`download/`, `zarr/`, `power/` and the dataset recipes in
+`Anemoidatasets/`) all live in `data/`. `data/download/` and `data/zarr/` are only needed to build the weather datasets from scratch; see **Reusing existing weather
 data** below.
 
 ---
@@ -87,11 +87,21 @@ Credentials (`token.txt`, CDS keys) are never committed.
 
 ---
 
+## Licence
+
+The code in this repository is released under the MIT licence, see `LICENSE`.
+
+The OpenStreetMap exports in `data/power/osm/` are not covered by it: they remain under the Open
+Database License (ODbL), © OpenStreetMap contributors. The datasets listed above keep their own
+licences and are not redistributed here.
+
+---
+
 ## Reusing existing weather data
 
 The CERRA and ERA5 anemoi datasets are expensive to rebuild and are reused rather than regenerated.
-`paths.yaml` keys `cerra_weather` and `era5_weather` point at them, and `download/` and
-`zarr/` do not run.
+`paths.yaml` keys `cerra_weather` and `era5_weather` point at them, and `data/download/` and
+`data/zarr/` do not run.
 
 Those datasets were produced by an **earlier revision** of `data/Anemoidatasets/cerra_weather.yaml`
 and `era5_weather.yaml` and therefore contain four additional variables — `power`, `capacity`,
@@ -122,6 +132,8 @@ and `data/power/boz_coordinates/` — are tracked explicitly.
 | folder | |
 |---|---|
 | `environment/` | the conda environment the models were trained in |
+| `data/download/` | CERRA and ERA5 from the Copernicus CDS, Belgian power from ENTSO-E |
+| `data/zarr/` | the CERRA and ERA5 GRIB files as one zarr each, input to the weather recipes |
 | `data/power/` | the power observations, turbine positions and farm metadata (Appendix A) |
 | `data/Anemoidatasets/` | the anemoi dataset recipes |
 | `graphs/` | the encoder–processor–decoder graph (Fig. 4) |
@@ -129,4 +141,4 @@ and `data/power/boz_coordinates/` — are tracked explicitly.
 | `inference/` | test-year forecasts |
 | `powertransformer/` | the wind-to-power Transformer benchmark |
 | `verification/` | every score and figure of the paper |
-| `tests/` | checks of the custom training code |
+| `tests/` | checks of the custom training code and of the power time alignment |

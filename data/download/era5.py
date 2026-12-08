@@ -6,12 +6,12 @@ Writes into `raw_era5` (paths.yaml):
   era5_pressure_YYYY_MM.grib             z, r, q, t, u, v on 9 pressure levels
   era5_single_YYYY_MM.grib               10 m and 100 m wind components, t2m, msl, sp, medium cloud cover
 
-Three-hourly (00, 03, ..., 21 UTC), area 35-70 N, 25 W-25 E; zarr/make_era5_zarr.py crops it
+Three-hourly (00, 03, ..., 21 UTC), area 35-70 N, 25 W-25 E; data/zarr/make_era5_zarr.py crops it
 further to the boundary region. Files that already exist are skipped, so an interrupted run can
 simply be restarted.
 
 Needs a CDS account and ~/.cdsapirc (https://cds.climate.copernicus.eu/how-to-api).
-    python download/era5.py
+    python data/download/era5.py
 """
 
 import calendar
@@ -21,7 +21,7 @@ from pathlib import Path
 
 import cdsapi
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import paths  # noqa: E402
 
 RAW_DIR = paths.load()["raw_era5"]

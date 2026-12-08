@@ -27,7 +27,7 @@ has the corrected queries.
 | path | what | where from |
 |---|---|---|
 | `data/power/observations/uk/` | 31 half-hourly CSVs + `README.md` | Dryad [doi:10.5061/dryad.w6m905qzk](https://doi.org/10.5061/dryad.w6m905qzk), CC0 |
-| `data/power/observations/be/` | per-unit Belgian generation, 3-hourly means, `BE_offshore_per_unit_3H_meanMW_<from>_to_<to>.csv` | ENTSO-E Transparency Platform, actual generation per production unit; no downloader is carried into this repo |
+| `data/power/observations/be/` | per-unit Belgian generation, 3-hourly means, `BE_offshore_per_unit_3H_meanMW_<from>_to_<to>.csv` | ENTSO-E Transparency Platform, actual generation per production unit; `python data/download/entsoe_be.py` writes it |
 
 ~53 MB, immutable, and publicly downloadable, so it is referenced by DOI rather than committed.
 Copy **all 31 files**, including the farms that end up excluded: the exclusion then lives in the

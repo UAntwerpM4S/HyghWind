@@ -1,6 +1,6 @@
 # zarr
 
-Turns the monthly GRIB files from `download/` into one zarr per dataset, the input of the weather
+Turns the monthly GRIB files from `data/download/` into one zarr per dataset, the input of the weather
 recipes in `data/Anemoidatasets/`.
 
 | script | reads | writes | grid |
@@ -11,8 +11,8 @@ recipes in `data/Anemoidatasets/`.
 All four locations are keys in `paths.yaml`. Both scripts overwrite an existing output.
 
 ```bash
-python zarr/make_cerra_zarr.py
-python zarr/make_era5_zarr.py
+python data/zarr/make_cerra_zarr.py
+python data/zarr/make_era5_zarr.py
 python data/Anemoidatasets/build.py cerra_weather era5_weather
 ```
 

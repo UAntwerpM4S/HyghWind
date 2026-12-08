@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Is HyghWind's change local to the farms, or domain-wide? Bias by distance from the BE farms (Fig. 9b).
+"""Is HyghWind's change local to the farms, or domain-wide? Bias by distance from the BE farms (Fig. 9a).
 
     python verification/biasring.py                          # HyghWind against RegularWeather
     python verification/biasring.py <run> <reference>        # run names or forecast folders
@@ -34,7 +34,7 @@ from scipy.spatial import cKDTree
 
 from scorecard import test_files, to_180
 
-VARS = ["ws100", "ws10", "z_500", "t_850"]   # any CERRA variables; these are Fig. 9b's panels
+VARS = ["ws100", "ws10", "z_500", "t_850"]   # any CERRA variables; these are Fig. 9a's panels
 RINGS = [10.0, 20.0, 50.0, 100.0, 200.0]     # km from the nearest BE farm cell
 LEADS = list(range(3, 37, 3))
 SHOW_LEADS = [3, 12, 24, 36]
